@@ -224,12 +224,7 @@ def test_live_groq_claim_extraction():
         ),
     }
 
-    active_model = (
-        config.GROQ_MODEL
-        if config.GROQ_MODEL in config.SUPPORTED_GROQ_MODELS
-        else config.DEFAULT_GROQ_MODEL
-    )
-    res = extract_claims_from_chunk(chunk, model=active_model)
+    res = extract_claims_from_chunk(chunk, model=config.DEFAULT_GROQ_MODEL)
     assert res["success"] is True, f"Groq call failed: {res['error']}"
     assert len(res["claims"]) >= 1
     first = res["claims"][0]

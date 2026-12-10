@@ -256,6 +256,7 @@ def test_live_groq_four_class_contradiction_detection():
         ),
     ]
 
+    active_model = config.DEFAULT_GROQ_MODEL
     res = detect_contradictions(pairs, model=active_model)
     assert res["success"] is True, f"Comparison failed: {res['errors']}"
     assert len(res["comparisons"]) == 4
