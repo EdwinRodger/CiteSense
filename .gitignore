@@ -1,0 +1,28 @@
+# Python virtual environment
+venv/
+.venv/
+env/
+
+# Environment variables & secrets
+.env
+
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Uploaded PDFs, local databases, and generated reports
+data/uploads/*.pdf
+data/uploads/*.PDF
+data/database/*.db
+data/database/*.sqlite
+data/database/*.sqlite3
+*.pdf
+
+# IDE / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
