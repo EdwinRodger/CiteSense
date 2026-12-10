@@ -68,3 +68,57 @@ Phase 1 builds the **foundation and configuration layer** of CiteSense before wr
 
 5. **Q: What happens if a library warns about `DeprecationWarning` on Python 3.15 (like PyMuPDF's `typing.ByteString`)?**  
    **A:** A `DeprecationWarning` means the library works today on Python 3.15, while Python is giving advance notice that an internal type alias will be removed in Python 3.17. All tests still pass cleanly.
+
+
+---
+
+## Phase 2: Streamlit Interface (Shell & Multi-PDF Upload)
+
+### Overview
+Phase 2 creates the user-facing web interface in `app.py` using **Streamlit**. It provides a clean 6-section sidebar navigation layout and a robust multi-PDF upload manager for 2–5 research papers, validating file types, detecting duplicates, and managing uploaded files safely on disk and in `st.session_state`.
+
+### Files & What Each One Does
+
+1. **`app.py`**
+   - **What it does:** Serves as the main Streamlit entry point and renders the 6 application views:
+     1. `Home / Dashboard` — Overview metrics (`Uploaded Papers`, `Extracted Claims`, `Claim Comparisons`, `Contradictions Found`), workflow status, and system configuration summary.
+     2. `Upload Research Papers` — Multi-PDF uploader (`st.file_uploader`), validation feedback, list of uploaded papers with file size and status, individual **Remove** buttons, and **Clear All Uploaded Papers**.
+     3. `Extracted Claims`, `Contradiction Analysis`, `Supporting Findings`, `Research Comparison Report` — Clean placeholder sections ready to connect to backend modules in Phases 3–8.
+   - **Key Helper Functions:**
+     - `compute_file_hash(file_bytes)`: Calculates a SHA-256 fingerprint of a file's bytes so identical PDFs are caught even if renamed.
+     - `sanitize_filename(filename)`: Strips directory paths (`../`) using `pathlib.Path.name` to prevent unsafe file writes.
+     - `validate_pdf_upload(...)`: Enforces the 2–5 paper maximum (`config.MAX_PAPERS`), `.pdf` extension, non-empty content, max size (`config.MAX_FILE_SIZE_MB`), `%PDF-` magic header bytes, and duplicate filename/hash checks.
+     - `save_uploaded_pdf(...)` & `remove_saved_pdf(...)`: Saves valid PDFs to `data/uploads/` and cleans them up when removed.
+     - `init_session_state()`: Initializes `uploaded_papers`, `uploader_key`, `upload_feedback`, `extracted_claims`, and `comparisons` so data persists across Streamlit reruns.
+   - **Why it is needed:** Streamlit reruns the Python script top-to-bottom on every user interaction, so `st.session_state` and explicit validation helpers keep state predictable and prevent duplicate or broken uploads.
+   - **How it connects:** Reads configuration limits and Groq status from `config.py` (`MIN_PAPERS`, `MAX_PAPERS`, `MAX_FILE_SIZE_MB`, `UPLOAD_DIR`, `is_groq_configured()`).
+
+2. **`tests/test_app_phase2.py`**
+   - **What it does:** Automated tests covering both pure validation functions (`validate_pdf_upload`, `save_uploaded_pdf`, `remove_saved_pdf`) and headless Streamlit UI navigation/upload behavior using `streamlit.testing.v1.AppTest`.
+
+---
+
+### Important Concepts & Design Choices
+
+- **Streamlit Execution Model (`st.session_state` + `st.rerun()`)**: Every button click or upload reruns `app.py`. Storing the paper list in `st.session_state.uploaded_papers` preserves uploads across page switches, and incrementing `uploader_key` resets `st.file_uploader` cleanly after uploads, removals, or clearing all papers so previously selected files are not re-ingested on rerun.
+- **Magic Bytes Check (`%PDF-`)**: Checking only `.pdf` in the filename can be fooled by renaming a `.txt` file to `notes.pdf`. Inspecting the first 1024 bytes for `%PDF-` catches fake or header-corrupted files before PDF parsing.
+- **Content Hashing (SHA-256)**: Prevents the user from accidentally uploading the exact same paper twice under two different filenames (e.g., `paper.pdf` and `paper_copy.pdf`).
+
+---
+
+### Likely Viva Questions & Answers (Phase 2)
+
+1. **Q: Why did you choose Streamlit for the frontend instead of React or Flask?**  
+   **A:** Streamlit lets us build a clean, interactive Python data/AI dashboard rapidly without maintaining separate JavaScript, HTML/CSS, and REST API codebases—keeping the college project simple and focused on RAG and NLP.
+
+2. **Q: How do you prevent duplicate PDFs even if a user renames the file?**  
+   **A:** Besides comparing filenames case-insensitively, `compute_file_hash()` computes a SHA-256 hash of the raw PDF bytes and rejects any upload whose hash already exists in `uploaded_papers`.
+
+3. **Q: Why check for `%PDF-` in the file bytes when `st.file_uploader` already has `type=["pdf"]`?**  
+   **A:** Browser file-extension filters only inspect the filename extension. Checking the `%PDF-` header verifies the file actually starts with a valid PDF signature before saving it.
+
+4. **Q: Why do you increment `uploader_key` when adding, removing, or clearing papers?**  
+   **A:** In Streamlit, `st.file_uploader` retains its selected files across reruns under the same widget key. Changing the key cleanly clears the widget after processing so removed or cleared files do not get re-uploaded automatically on the next rerun.
+
+5. **Q: How did you test the Streamlit UI automatically?**  
+   **A:** Using Streamlit's built-in `streamlit.testing.v1.AppTest` in `pytest` to verify all 6 navigation sections and upload/remove/clear flows headlessly, followed by live verification in Chrome.
