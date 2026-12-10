@@ -1,9 +1,9 @@
 """
 app.py — Main Streamlit application for CiteSense.
 
-Phase 2 implements the clean 6-section navigation shell and multi-PDF upload
-interface with file validation, duplicate detection, upload status display,
-and file removal.
+Phase 2 & 3 implement the 6-section navigation shell, multi-PDF upload with
+validation/deduplication, and PyMuPDF page-by-page text extraction + chunking
+with strict 1-indexed page number preservation.
 """
 
 import hashlib
@@ -13,6 +13,8 @@ from typing import Dict, List, Optional, Tuple
 import streamlit as st
 
 import config
+from modules.pdf_processor import extract_text_from_pdf
+from modules.text_chunker import chunk_extracted_pages
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +137,16 @@ def format_file_size(num_bytes: int) -> str:
 # ---------------------------------------------------------------------------
 # Session State Helpers
 # ---------------------------------------------------------------------------
+def sync_extracted_data() -> None:
+    """Rebuild flat page and chunk lists from the active uploaded papers."""
+    all_pages: List[Dict] = []
+    for paper in st.session_state.uploaded_papers:
+        all_pages.extend(paper.get("pages", []))
+
+    st.session_state.extracted_pages = all_pages
+    st.session_state.text_chunks = chunk_extracted_pages(all_pages)
+
+
 def init_session_state() -> None:
     """Initialize required Streamlit session state keys safely."""
     config.ensure_directories()
@@ -145,6 +157,10 @@ def init_session_state() -> None:
         st.session_state.uploader_key = 0
     if "upload_feedback" not in st.session_state:
         st.session_state.upload_feedback = []
+    if "extracted_pages" not in st.session_state:
+        st.session_state.extracted_pages = []
+    if "text_chunks" not in st.session_state:
+        st.session_state.text_chunks = []
     if "extracted_claims" not in st.session_state:
         st.session_state.extracted_claims = []
     if "comparisons" not in st.session_state:
@@ -170,6 +186,10 @@ def render_sidebar() -> str:
         st.divider()
         paper_count = len(st.session_state.uploaded_papers)
         st.metric("Uploaded Papers", f"{paper_count} / {config.MAX_PAPERS}")
+        st.caption(
+            f"Extracted pages: {len(st.session_state.extracted_pages)} | "
+            f"Chunks: {len(st.session_state.text_chunks)}"
+        )
 
         if config.is_groq_configured():
             st.success(f"Groq API configured (`{config.GROQ_MODEL}`)")
@@ -189,13 +209,15 @@ def render_home_page() -> None:
     )
 
     papers = st.session_state.uploaded_papers
+    pages = st.session_state.extracted_pages
+    chunks = st.session_state.text_chunks
     claims = st.session_state.extracted_claims
     comparisons = st.session_state.comparisons
 
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("Uploaded Papers", len(papers))
-    col2.metric("Extracted Claims", len(claims))
-    col3.metric("Claim Comparisons", len(comparisons))
+    col2.metric("Extracted Pages / Chunks", f"{len(pages)} / {len(chunks)}")
+    col3.metric("Extracted Claims", len(claims))
     col4.metric(
         "Contradictions Found",
         sum(1 for c in comparisons if c.get("classification") == "CONTRADICTION"),
@@ -211,13 +233,14 @@ def render_home_page() -> None:
         )
     else:
         st.success(
-            f"{len(papers)} research papers are uploaded and ready. "
-            "PDF text extraction and claim analysis will be connected in upcoming phases."
+            f"{len(papers)} research papers uploaded ({len(pages)} pages extracted into "
+            f"{len(chunks)} text chunks). Claim extraction via Groq will be connected in Phase 4."
         )
 
     with st.expander("System Configuration Overview", expanded=False):
         st.write(f"- **Paper Limit:** {config.MIN_PAPERS} to {config.MAX_PAPERS} PDFs")
         st.write(f"- **Max File Size:** {config.MAX_FILE_SIZE_MB} MB per PDF")
+        st.write(f"- **Chunk Size / Overlap:** {config.CHUNK_SIZE} / {config.CHUNK_OVERLAP} chars")
         st.write(f"- **Embedding Model:** `{config.EMBEDDING_MODEL}`")
         st.write(f"- **Similarity Threshold:** `{config.SIMILARITY_THRESHOLD}`")
         st.write(f"- **Groq Model:** `{config.GROQ_MODEL}`")
@@ -228,8 +251,8 @@ def render_upload_page() -> None:
     st.header("Upload Research Papers")
     st.write(
         f"Upload **{config.MIN_PAPERS} to {config.MAX_PAPERS} research papers** in PDF format "
-        f"(maximum {config.MAX_FILE_SIZE_MB} MB per file). Duplicate files and invalid PDFs "
-        "are automatically rejected."
+        f"(maximum {config.MAX_FILE_SIZE_MB} MB per file). Text is extracted page by page using "
+        "PyMuPDF while preserving exact source page numbers."
     )
 
     # Display feedback from the previous upload/removal action
@@ -263,25 +286,49 @@ def render_upload_page() -> None:
                 existing_papers=st.session_state.uploaded_papers,
             )
 
-            if is_valid:
-                clean_name = sanitize_filename(uploaded_file.name)
-                saved_path = save_uploaded_pdf(clean_name, file_bytes)
-                st.session_state.uploaded_papers.append(
-                    {
-                        "filename": clean_name,
-                        "size_bytes": len(file_bytes),
-                        "file_hash": compute_file_hash(file_bytes),
-                        "path": str(saved_path),
-                        "status": "Ready for extraction",
-                    }
-                )
-                feedback.append(("success", message))
-                added_any = True
-            else:
+            if not is_valid:
                 level = "warning" if "Duplicate" in message or "Maximum limit" in message else "error"
                 feedback.append((level, message))
+                continue
+
+            clean_name = sanitize_filename(uploaded_file.name)
+            saved_path = save_uploaded_pdf(clean_name, file_bytes)
+
+            with st.spinner(f"Extracting text from '{clean_name}'..."):
+                extraction = extract_text_from_pdf(saved_path, paper_name=clean_name)
+
+            if not extraction["success"]:
+                # Remove unusable/scanned/locked file so it doesn't clutter uploads
+                remove_saved_pdf({"path": str(saved_path)})
+                feedback.append(("error", extraction["error"] or f"Failed to process '{clean_name}'."))
+                continue
+
+            extracted_count = len(extraction["pages"])
+            total_pages = extraction["total_pages"]
+            st.session_state.uploaded_papers.append(
+                {
+                    "filename": clean_name,
+                    "size_bytes": len(file_bytes),
+                    "file_hash": compute_file_hash(file_bytes),
+                    "path": str(saved_path),
+                    "total_pages": total_pages,
+                    "pages": extraction["pages"],
+                    "warnings": extraction["warnings"],
+                    "status": f"Extracted {extracted_count}/{total_pages} page(s)",
+                }
+            )
+            feedback.append(
+                (
+                    "success",
+                    f"Uploaded and extracted '{clean_name}' ({extracted_count}/{total_pages} page(s)).",
+                )
+            )
+            for warn in extraction["warnings"]:
+                feedback.append(("warning", warn))
+            added_any = True
 
         if added_any:
+            sync_extracted_data()
             st.session_state.upload_feedback = feedback
             # Reset widget key so processed files aren't re-processed on subsequent reruns
             st.session_state.uploader_key += 1
@@ -307,7 +354,10 @@ def render_upload_page() -> None:
             f"{config.MIN_PAPERS - len(papers)} more paper(s) for cross-paper comparison."
         )
     else:
-        st.success(f"{len(papers)} papers uploaded. Ready for text extraction.")
+        st.success(
+            f"{len(papers)} papers uploaded ({len(st.session_state.extracted_pages)} pages, "
+            f"{len(st.session_state.text_chunks)} chunks). Ready for claim extraction."
+        )
 
     for idx, paper in enumerate(papers):
         col_name, col_size, col_status, col_action = st.columns([4, 1.5, 2.5, 1.2])
@@ -318,6 +368,7 @@ def render_upload_page() -> None:
         if col_action.button("Remove", key=f"remove_paper_{idx}_{paper['file_hash'][:8]}"):
             removed = st.session_state.uploaded_papers.pop(idx)
             remove_saved_pdf(removed)
+            sync_extracted_data()
             st.session_state.uploader_key += 1
             st.session_state.upload_feedback = [
                 ("warning", f"Removed '{removed['filename']}'.")
@@ -329,9 +380,32 @@ def render_upload_page() -> None:
         for paper in st.session_state.uploaded_papers:
             remove_saved_pdf(paper)
         st.session_state.uploaded_papers = []
+        sync_extracted_data()
         st.session_state.uploader_key += 1
         st.session_state.upload_feedback = [("warning", "Cleared all uploaded papers.")]
         st.rerun()
+
+    if st.session_state.text_chunks:
+        st.divider()
+        with st.expander("Inspect Extracted Pages & Text Chunks", expanded=False):
+            paper_names = [p["filename"] for p in papers]
+            selected_paper = st.selectbox(
+                "Filter preview by paper",
+                options=["All Papers"] + paper_names,
+                key="chunk_preview_paper_filter",
+            )
+            chunks_to_show = [
+                c
+                for c in st.session_state.text_chunks
+                if selected_paper == "All Papers" or c["paper_name"] == selected_paper
+            ]
+            st.caption(f"Showing {min(len(chunks_to_show), 10)} of {len(chunks_to_show)} chunk(s).")
+            for chunk in chunks_to_show[:10]:
+                st.markdown(
+                    f"**{chunk['paper_name']}** — Page **{chunk['page_number']}** "
+                    f"(Chunk {chunk['chunk_index']}, {chunk['char_count']} chars)"
+                )
+                st.text(chunk["text"][:400] + ("..." if len(chunk["text"]) > 400 else ""))
 
 
 def render_placeholder_section(title: str, description: str, phase_hint: str) -> None:
@@ -364,7 +438,7 @@ def main() -> None:
         render_placeholder_section(
             "Extracted Claims",
             "View research claims, experimental findings, datasets, metrics, and source page numbers extracted from your uploaded PDFs.",
-            "This section will become active once PDF processing (Phase 3) and Groq claim extraction (Phase 4) are implemented.",
+            "This section will become active once Groq claim extraction (Phase 4) is implemented.",
         )
     elif selected_page == "Contradiction Analysis":
         render_placeholder_section(

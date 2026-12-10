@@ -3,16 +3,29 @@ tests/test_app_phase2.py — Unit and Streamlit AppTest tests for Phase 2 UI & u
 """
 
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
+import pymupdf
 from streamlit.testing.v1 import AppTest
 
 import app
 
 
-SAMPLE_PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
-SECOND_PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Title (Paper 2) >>\nendobj\n%%EOF\n"
+def _make_pdf_bytes(page_texts: list[str]) -> bytes:
+    """Create valid in-memory PDF bytes with PyMuPDF for testing."""
+    doc = pymupdf.open()
+    for text in page_texts:
+        page = doc.new_page()
+        if text:
+            page.insert_text((72, 72), text)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+    return pdf_bytes
+
+
+SAMPLE_PDF_BYTES = _make_pdf_bytes(["Algorithm X achieves 95% accuracy on Dataset A."])
+SECOND_PDF_BYTES = _make_pdf_bytes(["Paper 2: Algorithm Y achieves 88% accuracy on Dataset A."])
+SCANNED_PDF_BYTES = _make_pdf_bytes(["", ""])
 
 
 def test_validate_pdf_upload_accepts_valid_pdf():
@@ -167,3 +180,44 @@ def test_clear_all_resets_uploader_key_after_duplicate(tmp_path: Path):
         assert len(at.session_state["uploaded_papers"]) == 0
         assert at.session_state["uploader_key"] == key_before_clear + 1
         assert not (tmp_path / "paper1.pdf").exists()
+
+
+def test_app_rejects_scanned_pdf_and_extracts_valid_pages(tmp_path: Path):
+    class FakeUploadedFile:
+        def __init__(self, name: str, data: bytes):
+            self.name = name
+            self._data = data
+
+        def getvalue(self) -> bytes:
+            return self._data
+
+    with patch("config.UPLOAD_DIR", tmp_path):
+        at = AppTest.from_file(APP_PATH, default_timeout=10)
+        at.run()
+        at.sidebar.radio(key="nav_section").set_value("Upload Research Papers").run()
+
+        # Upload scanned PDF first -> rejected cleanly
+        with patch(
+            "streamlit.file_uploader",
+            side_effect=[[FakeUploadedFile("scanned.pdf", SCANNED_PDF_BYTES)], []],
+        ):
+            at.run()
+
+        assert not at.exception
+        assert len(at.session_state["uploaded_papers"]) == 0
+        assert not (tmp_path / "scanned.pdf").exists()
+        assert any("OCR is not supported" in e.value for e in at.error)
+
+        # Upload valid PDF -> extracted pages & chunks synced
+        with patch(
+            "streamlit.file_uploader",
+            side_effect=[[FakeUploadedFile("valid.pdf", SAMPLE_PDF_BYTES)], []],
+        ):
+            at.run()
+
+        assert not at.exception
+        assert len(at.session_state["uploaded_papers"]) == 1
+        assert len(at.session_state["extracted_pages"]) == 1
+        assert at.session_state["extracted_pages"][0]["page_number"] == 1
+        assert len(at.session_state["text_chunks"]) == 1
+        assert at.session_state["text_chunks"][0]["paper_name"] == "valid.pdf"
