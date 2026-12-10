@@ -1,8 +1,8 @@
 """
-modules/ui_styles.py — Custom CSS theme and layout styling for CiteSense.
+modules/ui_styles.py — Custom dark-mode CSS theme and layout styling for CiteSense.
 
-Replaces the default Streamlit look with a cohesive, modern academic-editorial
-interface while preserving Streamlit's native widget accessibility and test hooks.
+Replaces the default Streamlit look with a cohesive dark academic-editorial
+interface while preserving Streamlit's native sidebar/header controls and test hooks.
 """
 
 import streamlit as st
@@ -12,32 +12,35 @@ CUSTOM_CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 
 :root {
-    --cs-bg: #F8FAFC;
-    --cs-surface: #FFFFFF;
-    --cs-surface-subtle: #F1F5F9;
-    --cs-border: #E2E8F0;
-    --cs-border-strong: #CBD5E1;
-    --cs-text: #0F172A;
-    --cs-text-muted: #475569;
+    --cs-bg: #0B1120;
+    --cs-surface: #111827;
+    --cs-surface-elevated: #162032;
+    --cs-surface-subtle: #1E293B;
+    --cs-border: #1E293B;
+    --cs-border-strong: #334155;
+    --cs-text: #F1F5F9;
+    --cs-text-muted: #94A3B8;
     --cs-text-light: #64748B;
-    --cs-primary: #4F46E5;
-    --cs-primary-hover: #4338CA;
-    --cs-primary-soft: #EEF2FF;
-    --cs-success: #059669;
-    --cs-success-soft: #ECFDF5;
-    --cs-success-border: #A7F3D0;
-    --cs-danger: #DC2626;
-    --cs-danger-soft: #FEF2F2;
-    --cs-danger-border: #FECACA;
-    --cs-warning: #D97706;
-    --cs-warning-soft: #FFFBEB;
-    --cs-warning-border: #FDE68A;
-    --cs-neutral: #475569;
-    --cs-neutral-soft: #F1F5F9;
-    --cs-neutral-border: #CBD5E1;
+    --cs-primary: #818CF8;
+    --cs-primary-solid: #6366F1;
+    --cs-primary-hover: #4F46E5;
+    --cs-primary-soft: rgba(99, 102, 241, 0.14);
+    --cs-primary-border: rgba(129, 140, 248, 0.30);
+    --cs-success: #34D399;
+    --cs-success-soft: rgba(16, 185, 129, 0.14);
+    --cs-success-border: rgba(52, 211, 153, 0.30);
+    --cs-danger: #F87171;
+    --cs-danger-soft: rgba(239, 68, 68, 0.14);
+    --cs-danger-border: rgba(248, 113, 113, 0.30);
+    --cs-warning: #FBBF24;
+    --cs-warning-soft: rgba(245, 158, 11, 0.14);
+    --cs-warning-border: rgba(251, 191, 36, 0.30);
+    --cs-neutral: #94A3B8;
+    --cs-neutral-soft: rgba(148, 163, 184, 0.12);
+    --cs-neutral-border: rgba(148, 163, 184, 0.25);
     --cs-radius: 12px;
-    --cs-shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
-    --cs-shadow-md: 0 4px 12px -2px rgba(15, 23, 42, 0.06), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
+    --cs-shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.35);
+    --cs-shadow-md: 0 6px 18px -4px rgba(0, 0, 0, 0.45);
 }
 
 /* Base typography (avoid overriding Material icon fonts) */
@@ -60,11 +63,11 @@ code, pre, .cs-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace !important;
 }
 
-/* Main container spacing & clean header chrome */
+/* Main container spacing & clean dark header */
 [data-testid="stHeader"] {
-    background: rgba(248, 250, 252, 0.85);
+    background: rgba(11, 17, 32, 0.85);
     backdrop-filter: blur(8px);
-    border-bottom: 1px solid rgba(226, 232, 240, 0.6);
+    border-bottom: 1px solid rgba(51, 65, 85, 0.45);
 }
 
 .main .block-container,
@@ -80,13 +83,13 @@ code, pre, .cs-mono {
     font-weight: 700 !important;
     margin-bottom: 0.25rem !important;
     padding-bottom: 0.5rem;
-    border-bottom: 2px solid var(--cs-border);
+    border-bottom: 1px solid var(--cs-border-strong);
 }
 
 /* Sidebar styling */
 [data-testid="stSidebar"] {
     background-color: var(--cs-surface);
-    border-right: 1px solid var(--cs-border);
+    border-right: 1px solid var(--cs-border-strong);
 }
 
 [data-testid="stSidebar"] [data-testid="stSidebarContent"] {
@@ -111,7 +114,7 @@ code, pre, .cs-mono {
 
 [data-testid="stSidebar"] [role="radiogroup"] > label:hover {
     background: var(--cs-surface-subtle);
-    border-color: var(--cs-border);
+    border-color: var(--cs-border-strong);
 }
 
 /* Hide default radio circle in sidebar nav */
@@ -122,7 +125,7 @@ code, pre, .cs-mono {
 [data-testid="stSidebar"] [role="radiogroup"] > label[data-checked="true"],
 [data-testid="stSidebar"] [role="radiogroup"] > label:has(input:checked) {
     background: var(--cs-primary-soft) !important;
-    border-color: rgba(79, 70, 229, 0.22) !important;
+    border-color: var(--cs-primary-border) !important;
     box-shadow: inset 3px 0 0 var(--cs-primary);
 }
 
@@ -141,16 +144,17 @@ code, pre, .cs-mono {
 /* Metric cards */
 [data-testid="stMetric"] {
     background: var(--cs-surface);
-    border: 1px solid var(--cs-border);
+    border: 1px solid var(--cs-border-strong);
     border-radius: var(--cs-radius);
     padding: 1rem 1.15rem;
     box-shadow: var(--cs-shadow-sm);
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
 [data-testid="stMetric"]:hover {
     transform: translateY(-1px);
     box-shadow: var(--cs-shadow-md);
+    border-color: var(--cs-primary-border);
 }
 
 [data-testid="stMetricLabel"] {
@@ -158,7 +162,7 @@ code, pre, .cs-mono {
     font-weight: 600 !important;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--cs-text-light) !important;
+    color: var(--cs-text-muted) !important;
 }
 
 [data-testid="stMetricValue"] {
@@ -171,7 +175,7 @@ code, pre, .cs-mono {
 /* Containers with border=True */
 [data-testid="stVerticalBlockBorderWrapper"] {
     background: var(--cs-surface);
-    border: 1px solid var(--cs-border) !important;
+    border: 1px solid var(--cs-border-strong) !important;
     border-radius: var(--cs-radius) !important;
     box-shadow: var(--cs-shadow-sm);
 }
@@ -179,23 +183,24 @@ code, pre, .cs-mono {
 /* Buttons */
 .stButton > button[kind="primary"],
 .stDownloadButton > button[kind="primary"] {
-    background: linear-gradient(135deg, #4F46E5 0%, #4338CA 100%) !important;
+    background: linear-gradient(135deg, #6366F1 0%, #4F46E5 100%) !important;
+    color: #FFFFFF !important;
     border: none !important;
     border-radius: 9px !important;
     font-weight: 600 !important;
     padding: 0.5rem 1.15rem !important;
-    box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25);
+    box-shadow: 0 2px 10px rgba(99, 102, 241, 0.30);
     transition: all 0.16s ease;
 }
 
 .stButton > button[kind="primary"]:hover,
 .stDownloadButton > button[kind="primary"]:hover {
-    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+    box-shadow: 0 4px 16px rgba(99, 102, 241, 0.45);
     transform: translateY(-1px);
 }
 
 .stButton > button[kind="secondary"] {
-    background: var(--cs-surface) !important;
+    background: var(--cs-surface-elevated) !important;
     border: 1px solid var(--cs-border-strong) !important;
     border-radius: 9px !important;
     font-weight: 500 !important;
@@ -212,7 +217,7 @@ code, pre, .cs-mono {
 /* File uploader dropzone */
 [data-testid="stFileUploaderDropzone"] {
     background: var(--cs-surface);
-    border: 2px dashed #C7D2FE !important;
+    border: 2px dashed var(--cs-border-strong) !important;
     border-radius: var(--cs-radius) !important;
     padding: 1.5rem !important;
     transition: border-color 0.2s ease, background 0.2s ease;
@@ -220,13 +225,13 @@ code, pre, .cs-mono {
 
 [data-testid="stFileUploaderDropzone"]:hover {
     border-color: var(--cs-primary) !important;
-    background: #F5F7FF;
+    background: var(--cs-surface-elevated);
 }
 
 /* Expanders */
 [data-testid="stExpander"] {
-    background: var(--cs-surface);
-    border: 1px solid var(--cs-border) !important;
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-border-strong) !important;
     border-radius: 10px !important;
     overflow: hidden;
 }
@@ -237,12 +242,14 @@ code, pre, .cs-mono {
 .stNumberInput input {
     border-radius: 9px !important;
     border-color: var(--cs-border-strong) !important;
+    background-color: var(--cs-surface-elevated) !important;
+    color: var(--cs-text) !important;
 }
 
 /* Reusable HTML component classes */
 .cs-brand-card {
-    background: linear-gradient(135deg, #EEF2FF 0%, #F8FAFC 100%);
-    border: 1px solid #E0E7FF;
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.16) 0%, rgba(17, 24, 39, 0.95) 100%);
+    border: 1px solid var(--cs-primary-border);
     border-radius: 12px;
     padding: 0.9rem 1rem;
     margin-bottom: 0.75rem;
@@ -258,21 +265,21 @@ code, pre, .cs-mono {
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-size: 1.2rem;
     font-weight: 800;
-    color: #0F172A;
+    color: var(--cs-text);
     line-height: 1.15;
     margin: 0;
 }
 
 .cs-brand-sub {
     font-size: 0.75rem;
-    color: #4F46E5;
+    color: var(--cs-primary);
     font-weight: 600;
     margin: 0.1rem 0 0 0;
 }
 
 .cs-sidebar-card {
-    background: #F8FAFC;
-    border: 1px solid var(--cs-border);
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-border-strong);
     border-radius: 10px;
     padding: 0.75rem 0.9rem;
     margin: 0.5rem 0;
@@ -281,7 +288,7 @@ code, pre, .cs-mono {
 .cs-progress-track {
     width: 100%;
     height: 7px;
-    background: #E2E8F0;
+    background: var(--cs-surface-subtle);
     border-radius: 999px;
     overflow: hidden;
     margin: 0.45rem 0 0.55rem 0;
@@ -289,7 +296,7 @@ code, pre, .cs-mono {
 
 .cs-progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, #4F46E5, #6366F1);
+    background: linear-gradient(90deg, #6366F1, #818CF8);
     border-radius: 999px;
     transition: width 0.3s ease;
 }
@@ -302,8 +309,8 @@ code, pre, .cs-mono {
 }
 
 .cs-stat-pill {
-    background: #FFFFFF;
-    border: 1px solid var(--cs-border);
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-border-strong);
     border-radius: 7px;
     padding: 0.3rem 0.5rem;
     font-size: 0.74rem;
@@ -349,12 +356,12 @@ code, pre, .cs-mono {
     display: inline-block;
 }
 
-.cs-dot-ok { background: #10B981; }
-.cs-dot-warn { background: #F59E0B; }
+.cs-dot-ok { background: #34D399; }
+.cs-dot-warn { background: #FBBF24; }
 
 .cs-hero-banner {
-    background: linear-gradient(125deg, #FFFFFF 0%, #EEF2FF 65%, #E0E7FF 100%);
-    border: 1px solid #C7D2FE;
+    background: linear-gradient(125deg, #111827 0%, #172036 65%, rgba(99, 102, 241, 0.16) 100%);
+    border: 1px solid var(--cs-primary-border);
     border-radius: 14px;
     padding: 1.25rem 1.5rem;
     margin-bottom: 1.15rem;
@@ -366,15 +373,19 @@ code, pre, .cs-mono {
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: #4F46E5;
+    color: var(--cs-primary);
     margin-bottom: 0.3rem;
 }
 
 .cs-hero-desc {
     font-size: 0.96rem;
-    color: #334155;
+    color: var(--cs-text-muted);
     line-height: 1.55;
     margin: 0;
+}
+
+.cs-hero-desc strong {
+    color: var(--cs-text);
 }
 
 .cs-stepper {
@@ -392,21 +403,20 @@ code, pre, .cs-mono {
 
 .cs-step {
     background: var(--cs-surface);
-    border: 1px solid var(--cs-border);
+    border: 1px solid var(--cs-border-strong);
     border-radius: 11px;
     padding: 0.8rem 0.95rem;
-    position: relative;
 }
 
 .cs-step-done {
-    background: #F0FDF4;
-    border-color: #BBF7D0;
+    background: rgba(16, 185, 129, 0.09);
+    border-color: var(--cs-success-border);
 }
 
 .cs-step-active {
-    background: #EEF2FF;
-    border-color: #A5B4FC;
-    box-shadow: 0 2px 8px rgba(79, 70, 229, 0.12);
+    background: var(--cs-primary-soft);
+    border-color: var(--cs-primary-border);
+    box-shadow: 0 2px 10px rgba(99, 102, 241, 0.18);
 }
 
 .cs-step-num {
@@ -417,8 +427,8 @@ code, pre, .cs-mono {
     margin-bottom: 0.2rem;
 }
 
-.cs-step-done .cs-step-num { color: #059669; }
-.cs-step-active .cs-step-num { color: #4F46E5; }
+.cs-step-done .cs-step-num { color: var(--cs-success); }
+.cs-step-active .cs-step-num { color: var(--cs-primary); }
 
 .cs-step-title {
     font-weight: 600;
@@ -470,13 +480,13 @@ code, pre, .cs-mono {
 .cs-badge-info {
     background: var(--cs-primary-soft);
     color: var(--cs-primary);
-    border: 1px solid #C7D2FE;
+    border: 1px solid var(--cs-primary-border);
 }
 
 .cs-chip {
     display: inline-block;
     background: var(--cs-surface-subtle);
-    border: 1px solid var(--cs-border);
+    border: 1px solid var(--cs-border-strong);
     color: var(--cs-text-muted);
     border-radius: 6px;
     padding: 0.15rem 0.5rem;
@@ -487,8 +497,8 @@ code, pre, .cs-mono {
 }
 
 .cs-claim-panel {
-    background: #F8FAFC;
-    border: 1px solid var(--cs-border);
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-border-strong);
     border-radius: 10px;
     padding: 0.85rem 1rem;
     height: 100%;
@@ -502,7 +512,7 @@ code, pre, .cs-mono {
     gap: 0.4rem;
     margin-bottom: 0.5rem;
     padding-bottom: 0.45rem;
-    border-bottom: 1px solid var(--cs-border);
+    border-bottom: 1px solid var(--cs-border-strong);
 }
 
 .cs-paper-title {
@@ -515,7 +525,7 @@ code, pre, .cs-mono {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.72rem;
     font-weight: 600;
-    background: #FFFFFF;
+    background: var(--cs-surface);
     border: 1px solid var(--cs-border-strong);
     color: var(--cs-text-muted);
     padding: 0.12rem 0.45rem;
@@ -529,12 +539,20 @@ code, pre, .cs-mono {
     margin-bottom: 0.55rem;
 }
 
+.cs-breakdown-card {
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-border-strong);
+    border-radius: 12px;
+    padding: 0.9rem 1.1rem;
+    margin: 0.75rem 0 1rem 0;
+}
+
 .cs-breakdown-bar {
     display: flex;
     height: 12px;
     border-radius: 999px;
     overflow: hidden;
-    background: #E2E8F0;
+    background: var(--cs-surface-subtle);
     margin: 0.5rem 0 0.4rem 0;
 }
 
@@ -562,7 +580,7 @@ code, pre, .cs-mono {
 
 .cs-paper-meta {
     font-size: 0.78rem;
-    color: var(--cs-text-light);
+    color: var(--cs-text-muted);
     margin-top: 0.15rem;
 }
 </style>
@@ -570,5 +588,5 @@ code, pre, .cs-mono {
 
 
 def inject_custom_css() -> None:
-    """Inject CiteSense's custom CSS into the Streamlit page."""
+    """Inject CiteSense's custom dark-mode CSS into the Streamlit page."""
     st.markdown(CUSTOM_CSS, unsafe_allow_html=True)

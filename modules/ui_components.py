@@ -46,7 +46,7 @@ def render_sidebar_status(
     """Render a compact workspace telemetry card in the sidebar."""
     pct = min(100, int((paper_count / max(1, max_papers)) * 100))
     saved_html = (
-        f'<div style="font-size:0.71rem;color:#64748B;margin-top:0.5rem;">'
+        f'<div style="font-size:0.71rem;color:var(--cs-text-light);margin-top:0.5rem;">'
         f'Saved: <span class="cs-mono">{escape(str(last_saved_at))}</span></div>'
         if last_saved_at
         else ""
@@ -55,8 +55,8 @@ def render_sidebar_status(
         f"""
         <div class="cs-sidebar-card">
             <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span style="font-size:0.76rem;font-weight:600;color:#475569;">PAPER CAPACITY</span>
-                <span class="cs-mono" style="font-size:0.8rem;font-weight:700;color:#0F172A;">{paper_count} / {max_papers}</span>
+                <span style="font-size:0.76rem;font-weight:600;color:var(--cs-text-muted);">PAPER CAPACITY</span>
+                <span class="cs-mono" style="font-size:0.8rem;font-weight:700;color:var(--cs-text);">{paper_count} / {max_papers}</span>
             </div>
             <div class="cs-progress-track">
                 <div class="cs-progress-fill" style="width:{pct}%;"></div>
@@ -150,15 +150,15 @@ def render_breakdown_bar(c_sup: int, c_con: int, c_pot: int, c_neu: int) -> None
             pct = (count / total) * 100
             bar_parts.append(f'<div style="width:{pct:.2f}%;background:{color};" title="{label}: {count}"></div>')
         legend_parts.append(
-            f'<span style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.78rem;color:#475569;margin-right:1rem;">'
+            f'<span style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.78rem;color:var(--cs-text-muted);margin-right:1rem;">'
             f'<span style="width:9px;height:9px;border-radius:3px;background:{color};display:inline-block;"></span>'
-            f'{label}: <strong>{count}</strong></span>'
+            f'{label}: <strong style="color:var(--cs-text);">{count}</strong></span>'
         )
 
     st.markdown(
         f"""
-        <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;padding:0.9rem 1.1rem;margin:0.75rem 0 1rem 0;">
-            <div style="font-size:0.78rem;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.04em;">
+        <div class="cs-breakdown-card">
+            <div style="font-size:0.78rem;font-weight:600;color:var(--cs-text-muted);text-transform:uppercase;letter-spacing:0.04em;">
                 Classification Distribution ({total} total comparisons)
             </div>
             <div class="cs-breakdown-bar">{"".join(bar_parts)}</div>
@@ -182,8 +182,8 @@ def render_comparison_card_styled(comp: Dict, expand_details: bool = False) -> N
             f"""
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem;">
                 <div>
-                    <span class="cs-mono" style="font-weight:700;font-size:0.92rem;color:#0F172A;">{escape(str(comp['comparison_id']))}</span>
-                    <span class="cs-mono" style="font-size:0.8rem;color:#64748B;margin-left:0.35rem;">({escape(str(comp['pair_id']))})</span>
+                    <span class="cs-mono" style="font-weight:700;font-size:0.92rem;color:var(--cs-text);">{escape(str(comp['comparison_id']))}</span>
+                    <span class="cs-mono" style="font-size:0.8rem;color:var(--cs-text-muted);margin-left:0.35rem;">({escape(str(comp['pair_id']))})</span>
                     <span class="cs-badge cs-badge-info" style="margin-left:0.5rem;">Sim {comp['similarity_score']:.4f}</span>
                 </div>
                 <span class="cs-badge {badge_cls}">{escape(label)}</span>
@@ -255,7 +255,7 @@ def render_claim_card_styled(claim: Dict) -> None:
             f"""
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.5rem;">
                 <div>
-                    <span class="cs-mono" style="font-weight:700;font-size:0.9rem;color:#0F172A;">{escape(str(claim['claim_id']))}</span>
+                    <span class="cs-mono" style="font-weight:700;font-size:0.9rem;color:var(--cs-text);">{escape(str(claim['claim_id']))}</span>
                     <span class="cs-badge cs-badge-info" style="margin-left:0.45rem;">{escape(str(claim['claim_category']))}</span>
                 </div>
                 <span class="cs-page-pill">{escape(str(claim['paper_name']))} · Page {escape(str(claim['page_number']))}</span>

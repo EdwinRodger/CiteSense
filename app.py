@@ -941,7 +941,7 @@ def render_contradiction_page() -> None:
                 st.markdown(
                     f"""
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem;">
-                        <span class="cs-mono" style="font-weight:700;font-size:0.9rem;color:#0F172A;">{escape(str(pair['pair_id']))}</span>
+                        <span class="cs-mono" style="font-weight:700;font-size:0.9rem;color:var(--cs-text);">{escape(str(pair['pair_id']))}</span>
                         <span class="cs-badge cs-badge-info">Cosine Similarity: {pair['similarity_score']:.4f}</span>
                     </div>
                     """,
