@@ -14,6 +14,7 @@ import streamlit as st
 
 import config
 from modules.claim_extractor import extract_claims_from_chunks
+from modules.contradiction_detector import detect_contradictions
 from modules.embedding_generator import generate_claim_embeddings
 from modules.pdf_processor import extract_text_from_pdf
 from modules.similarity_search import find_similar_cross_paper_claims
@@ -176,6 +177,8 @@ def init_session_state() -> None:
         st.session_state.candidate_pairs = []
     if "comparisons" not in st.session_state:
         st.session_state.comparisons = []
+    if "comparison_feedback" not in st.session_state:
+        st.session_state.comparison_feedback = []
     if "selected_groq_model" not in st.session_state:
         st.session_state.selected_groq_model = (
             config.GROQ_MODEL
@@ -268,10 +271,14 @@ def render_home_page() -> None:
             f"Step 2: {len(papers)} research papers are extracted ({len(chunks)} chunks). "
             "Go to **Extracted Claims** to extract structured claims via Groq."
         )
+    elif not comparisons:
+        st.info(
+            f"Step 3: {len(claims)} claims extracted across {len(papers)} papers. "
+            "Go to **Contradiction Analysis** to retrieve similar cross-paper pairs and classify relationships."
+        )
     else:
         st.success(
-            f"{len(claims)} claims extracted across {len(papers)} papers. "
-            "Cross-paper retrieval and contradiction detection will be connected in Phases 5–6."
+            f"Analysis complete: {len(comparisons)} cross-paper claim comparison(s) classified."
         )
 
     with st.expander("System Configuration Overview", expanded=False):
@@ -595,13 +602,22 @@ def render_claims_page() -> None:
                 st.text(claim["source_text"])
 
 
+CLASSIFICATION_COLORS: Dict[str, str] = {
+    "CONTRADICTION": "red",
+    "SUPPORT": "green",
+    "POTENTIAL_CONFLICT": "orange",
+    "NEUTRAL": "grey",
+}
+
+
 def render_contradiction_page() -> None:
-    """Render Section 4: Semantic Retrieval & Contradiction Analysis (Phase 5 retrieval)."""
+    """Render Section 4: Semantic Retrieval & Contradiction Analysis (Phases 5–6)."""
     st.header("Contradiction Analysis")
     st.write(
-        "Generate local Sentence Transformer (`all-MiniLM-L6-v2`) embeddings and "
-        "retrieve semantically related claim pairs from **different** research papers "
-        "using cosine similarity."
+        "Step 1 retrieves semantically related cross-paper claim pairs locally using "
+        "Sentence Transformers (`all-MiniLM-L6-v2`) and cosine similarity. Step 2 sends "
+        "retrieved pairs to Groq to classify `SUPPORT`, `CONTRADICTION`, "
+        "`POTENTIAL_CONFLICT`, or `NEUTRAL`."
     )
 
     claims = st.session_state.extracted_claims
@@ -612,11 +628,21 @@ def render_contradiction_page() -> None:
     distinct_papers = {c["paper_name"] for c in claims}
     if len(distinct_papers) < 2:
         st.warning(
-            "Claims from at least **2 different papers** are needed for cross-paper retrieval. "
+            "Claims from at least **2 different papers** are needed for cross-paper comparison. "
             "Upload and extract claims from another paper first."
         )
         return
 
+    for level, msg in st.session_state.comparison_feedback:
+        if level == "success":
+            st.success(msg)
+        elif level == "warning":
+            st.warning(msg)
+        else:
+            st.error(msg)
+    st.session_state.comparison_feedback = []
+
+    st.subheader("Step 1: Retrieve Semantically Similar Cross-Paper Claims")
     col_thresh, col_topk, col_btn = st.columns([2, 1, 1.5])
     threshold = col_thresh.slider(
         "Cosine Similarity Threshold",
@@ -652,22 +678,123 @@ def render_contradiction_page() -> None:
                     st.error(search_res["error"])
                 else:
                     st.session_state.candidate_pairs = search_res["pairs"]
-                    for warn in search_res["warnings"]:
-                        st.warning(warn)
+                    st.session_state.comparisons = []
+                    feedback: List[Tuple[str, str]] = [
+                        ("warning", w) for w in search_res["warnings"]
+                    ]
                     if search_res["pairs"]:
-                        st.success(
-                            f"Retrieved {len(search_res['pairs'])} cross-paper claim pair(s) "
-                            f"(threshold >= {threshold:.2f})."
+                        feedback.append(
+                            (
+                                "success",
+                                f"Retrieved {len(search_res['pairs'])} cross-paper claim pair(s) "
+                                f"(threshold >= {threshold:.2f}).",
+                            )
                         )
+                    st.session_state.comparison_feedback = feedback
+                    st.rerun()
 
     pairs = st.session_state.candidate_pairs
     if pairs:
         st.divider()
-        st.subheader(f"Retrieved Cross-Paper Candidate Pairs ({len(pairs)})")
-        st.info(
-            "Groq contradiction/support classification (`SUPPORT`, `CONTRADICTION`, "
-            "`NEUTRAL`, `POTENTIAL_CONFLICT`) will be connected to these pairs in Phase 6."
-        )
+        st.subheader(f"Step 2: Detect Contradictions & Support ({len(pairs)} pair(s) ready)")
+
+        if not config.is_groq_configured():
+            st.error("Groq API key is missing. Add `GROQ_API_KEY` to `.env` to run comparisons.")
+        else:
+            p_col1, p_col2 = st.columns([2, 1.2])
+            pair_cap_choice = p_col1.selectbox(
+                "Pairs to classify with Groq",
+                options=["Top 10 pairs", "Top 20 pairs", "All pairs"],
+                index=0,
+                key="comparison_pair_scope",
+            )
+            pair_cap_map = {"Top 10 pairs": 10, "Top 20 pairs": 20, "All pairs": None}
+            max_pairs = pair_cap_map[pair_cap_choice]
+
+            p_col2.write("")
+            p_col2.write("")
+            if p_col2.button("Analyze Pairs with Groq", type="primary", key="run_comparison_btn"):
+                progress_bar = st.progress(0, text="Starting Groq claim comparison...")
+
+                def on_compare_progress(current: int, total: int, pair_label: str) -> None:
+                    ratio = min(1.0, current / max(1, total))
+                    progress_bar.progress(
+                        ratio,
+                        text=f"Comparing {pair_label} ({current}/{total}) via Groq...",
+                    )
+
+                with st.spinner("Comparing cross-paper claims via Groq..."):
+                    comp_res = detect_contradictions(
+                        candidate_pairs=pairs,
+                        model=st.session_state.selected_groq_model,
+                        max_pairs=max_pairs,
+                        progress_callback=on_compare_progress,
+                    )
+
+                progress_bar.empty()
+                st.session_state.comparisons = comp_res["comparisons"]
+                feedback = [("warning", w) for w in comp_res["warnings"]]
+                for err in comp_res["errors"]:
+                    feedback.append(("error", err))
+                if comp_res["comparisons"]:
+                    feedback.append(
+                        (
+                            "success",
+                            f"Classified {len(comp_res['comparisons'])} cross-paper comparison(s).",
+                        )
+                    )
+                st.session_state.comparison_feedback = feedback
+                st.rerun()
+
+    comparisons = st.session_state.comparisons
+    if comparisons:
+        st.divider()
+        st.subheader(f"Comparison Results ({len(comparisons)})")
+
+        c_contra = sum(1 for c in comparisons if c["classification"] == "CONTRADICTION")
+        c_pot = sum(1 for c in comparisons if c["classification"] == "POTENTIAL_CONFLICT")
+        c_sup = sum(1 for c in comparisons if c["classification"] == "SUPPORT")
+        c_neu = sum(1 for c in comparisons if c["classification"] == "NEUTRAL")
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Contradictions", c_contra)
+        m2.metric("Potential Conflicts", c_pot)
+        m3.metric("Supporting", c_sup)
+        m4.metric("Neutral", c_neu)
+
+        for comp in comparisons:
+            label = comp["classification"]
+            badge_color = CLASSIFICATION_COLORS.get(label, "grey")
+            with st.container(border=True):
+                h_col1, h_col2 = st.columns([3, 1.5])
+                h_col1.markdown(
+                    f"**{comp['comparison_id']}** ({comp['pair_id']}) | "
+                    f"Similarity: `{comp['similarity_score']:.4f}`"
+                )
+                with h_col2:
+                    st.badge(label, color=badge_color)
+
+                c1, c2 = st.columns(2)
+                with c1:
+                    st.markdown(
+                        f"**{comp['paper_a']}** (Page **{comp['page_a']}** | `{comp['claim_a_id']}`)"
+                    )
+                    st.write(comp["claim_a"]["claim_text"])
+                with c2:
+                    st.markdown(
+                        f"**{comp['paper_b']}** (Page **{comp['page_b']}** | `{comp['claim_b_id']}`)"
+                    )
+                    st.write(comp["claim_b"]["claim_text"])
+
+                st.markdown(f"**Explanation:** {comp['explanation']}")
+                st.caption(
+                    f"**Experimental Conditions Compared:** {comp['relevant_experimental_conditions']} | "
+                    f"**Model Confidence Indicator:** {comp['confidence_score']:.2f} "
+                    "(heuristic score, not a calibrated probability)"
+                )
+    elif pairs:
+        st.divider()
+        st.subheader(f"Retrieved Candidate Pairs Preview ({len(pairs)})")
         for pair in pairs:
             ca = pair["claim_a"]
             cb = pair["claim_b"]
