@@ -122,3 +122,65 @@ Phase 2 creates the user-facing web interface in `app.py` using **Streamlit**. I
 
 5. **Q: How did you test the Streamlit UI automatically?**  
    **A:** Using Streamlit's built-in `streamlit.testing.v1.AppTest` in `pytest` to verify all 6 navigation sections and upload/remove/clear flows headlessly, followed by live verification in Chrome.
+
+
+---
+
+## Phase 3: PDF Processing & Text Chunking
+
+### Overview
+Phase 3 implements the document ingestion pipeline: reading uploaded PDFs page by page with **PyMuPDF**, strictly preserving original **1-indexed page numbers**, gracefully rejecting scanned/password-protected/corrupted PDFs, and splitting extracted text into overlapping chunks with source metadata intact.
+
+### Files & What Each One Does
+
+1. **`modules/pdf_processor.py`**
+   - **What it does:** Extracts text page by page from PDFs using `import pymupdf`.
+   - **Key Functions:**
+     - `clean_page_text(raw_text)`: Trims trailing spaces and collapses excessive blank lines while keeping paragraphs readable.
+     - `extract_text_from_pdf(file_path, paper_name=None)`:
+       - Opens the PDF safely and handles `FileNotFoundError`, `pymupdf.EmptyFileError`, `pymupdf.FileDataError`, and `RuntimeError`.
+       - Checks `doc.needs_pass` (and tries empty user password `doc.authenticate("")`) so password-protected PDFs show a friendly error instead of crashing.
+       - Warns when a large PDF (> 100 pages) is uploaded.
+       - Loops over every page (`page_number = page_index + 1`), keeping human-readable 1-based page numbers directly from PDF page indices.
+       - Tracks empty/image-only pages (`empty_pages`) and skips them from text extraction while emitting a clear warning.
+       - Detects fully scanned PDFs (`is_scanned=True` when 0 pages have extractable text) and explains that OCR is not supported in the initial version.
+     - `extract_multiple_pdfs(paper_records)`: Helper to run extraction across multiple uploaded paper records and aggregate pages, warnings, and errors.
+   - **Why it is needed:** Downstream RAG and contradiction detection must never guess or invent page numbers—every piece of text must trace back to an exact paper name and page number.
+   - **Input / Output:** Input is a PDF file path; output is a structured dictionary containing `pages` (`paper_name`, `page_number`, `text`, `char_count`), `empty_pages`, `warnings`, `is_scanned`, and `error`.
+
+2. **`modules/text_chunker.py`**
+   - **What it does:** Splits long page texts into manageable overlapping chunks (`config.CHUNK_SIZE = 1500`, `config.CHUNK_OVERLAP = 200`).
+   - **Key Functions:**
+     - `split_text_into_chunks(text, chunk_size, chunk_overlap)`: Uses a simple sliding character window that breaks on whitespace/newlines near the chunk boundary whenever possible so words aren't cut in half.
+     - `chunk_extracted_pages(pages, chunk_size, chunk_overlap)`: Converts page dicts into chunk dicts (`chunk_id`, `paper_name`, `page_number`, `chunk_index`, `text`, `char_count`), preserving source metadata on every chunk.
+   - **Why it is needed:** LLMs and embedding models work best on focused, medium-sized chunks rather than entire multi-page documents dumped at once. Overlap prevents important sentences from being cut off at chunk boundaries.
+
+3. **`app.py` (Phase 3 Integration)**
+   - Automatically extracts text via `extract_text_from_pdf` right when PDFs are uploaded, rejects scanned/password-protected/corrupted PDFs with clear error messages, syncs `extracted_pages` and `text_chunks` via `sync_extracted_data()` whenever papers are added/removed/cleared, and provides an **"Inspect Extracted Pages & Text Chunks"** expander with a paper filter.
+
+4. **`tests/test_pdf_processor.py`**
+   - Verifies multi-page extraction and 1-indexed page numbers, skipping empty pages, scanned PDF detection, AES-256 password-protected PDF rejection, corrupted/empty/missing file handling, batch extraction, chunk overlap, and metadata preservation.
+
+---
+
+### Important Concepts & Why Technologies Were Selected
+
+- **PyMuPDF (`import pymupdf`)**: Chosen over heavier OCR/PDF suites because it is fast, lightweight, accurate on academic PDFs, and gives direct page-by-page text access and encryption checks (`doc.needs_pass`).
+- **1-Indexed Source Traceability**: By recording `page_number = page_index + 1` during extraction and copying `paper_name` + `page_number` onto every chunk, later LLM prompts never have to guess page numbers.
+- **Overlapping Fixed-Size Chunking**: Simple, deterministic, and easy to explain—each chunk stays within `CHUNK_SIZE` characters while `CHUNK_OVERLAP` preserves context across boundaries.
+
+---
+
+### Likely Viva Questions & Answers (Phase 3)
+
+1. **Q: How do you ensure page numbers are always accurate and never hallucinated by the AI?**  
+   **A:** Page numbers are recorded deterministically from PyMuPDF's PDF page index (`page_index + 1`) during extraction and attached as metadata to every page and text chunk. The LLM is never asked to guess page numbers.
+
+2. **Q: What happens if a user uploads a scanned PDF (only images, no selectable text)?**  
+   **A:** PyMuPDF returns empty text on every page. `extract_text_from_pdf()` detects `len(extracted_pages) == 0`, sets `is_scanned = True`, and shows a clear message stating that OCR is not supported in the initial version.
+
+3. **Q: Why do you use overlap between text chunks (`CHUNK_OVERLAP = 200`)?**  
+   **A:** If a research claim or numerical result sits right at the end of one chunk, splitting without overlap could cut off its condition or metric. A 200-character overlap preserves boundary context.
+
+4. **Q: Why do you split text *within* each page rather than merging all pages together before chunking?**  
+   **A:** Chunking per page guarantees every chunk belongs to one exact `page_number`, keeping source citations unambiguous.
