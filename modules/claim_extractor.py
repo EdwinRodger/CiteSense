@@ -35,6 +35,19 @@ def get_groq_client(api_key: Optional[str] = None) -> Groq:
     return Groq(api_key=key)
 
 
+def build_completion_kwargs(model: str) -> Dict:
+    """Return model-safe completion kwargs (token limits and low reasoning effort)."""
+    lower = model.lower()
+    kwargs: Dict = {
+        "temperature": config.GROQ_TEMPERATURE,
+        "max_tokens": 900 if "qwen" in lower else config.GROQ_MAX_TOKENS,
+        "response_format": {"type": "json_object"},
+    }
+    if "gpt-oss" in lower:
+        kwargs["reasoning_effort"] = "low"
+    return kwargs
+
+
 def is_skippable_chunk(text: str) -> bool:
     """Return True if a chunk is too short to contain meaningful research claims."""
     return len(text.strip()) < MIN_CHUNK_CHARS_FOR_EXTRACTION
@@ -191,9 +204,7 @@ def extract_claims_from_chunk(
                     {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT},
                     {"role": "user", "content": user_prompt},
                 ],
-                temperature=config.GROQ_TEMPERATURE,
-                max_tokens=config.GROQ_MAX_TOKENS,
-                response_format={"type": "json_object"},
+                **build_completion_kwargs(active_model),
             )
 
             raw_content = completion.choices[0].message.content or ""
@@ -233,11 +244,18 @@ def extract_claims_from_chunk(
                 "auth_error": True,
             }
         except groq.RateLimitError as exc:
+            err_text = str(exc)
+            is_daily_limit = "tokens per day" in err_text.lower() or "tpd" in err_text.lower()
+            tip = (
+                " Tip: Switch to another Groq model in the sidebar (e.g. `openai/gpt-oss-20b`)."
+                if is_daily_limit
+                else ""
+            )
             last_error = (
                 f"Groq API rate limit reached while processing {paper_name} "
-                f"(page {page_number}): {exc}"
+                f"(page {page_number}): {exc}{tip}"
             )
-            if attempt < max_retries:
+            if not is_daily_limit and attempt < max_retries:
                 time.sleep(retry_delay_seconds * (attempt + 1))
                 continue
             return {
@@ -258,6 +276,19 @@ def extract_claims_from_chunk(
                 ),
                 "rate_limited": False,
                 "auth_error": True,
+            }
+        except groq.BadRequestError as exc:
+            last_error = (
+                f"Groq request validation error on {paper_name} (page {page_number}): {exc}"
+            )
+            if "json_validate_failed" in str(exc) and attempt < max_retries:
+                continue
+            return {
+                "success": False,
+                "claims": [],
+                "error": last_error,
+                "rate_limited": False,
+                "auth_error": False,
             }
         except (groq.APIConnectionError, groq.APIStatusError) as exc:
             return {

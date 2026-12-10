@@ -35,10 +35,10 @@ def ensure_directories() -> None:
 # ---------------------------------------------------------------------------
 # Groq API Settings
 # ---------------------------------------------------------------------------
-DEFAULT_GROQ_MODEL: str = "openai/gpt-oss-120b"
+DEFAULT_GROQ_MODEL: str = "openai/gpt-oss-20b"
 SUPPORTED_GROQ_MODELS = [
-    "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
     "qwen/qwen3.8-27b",
 ]
 

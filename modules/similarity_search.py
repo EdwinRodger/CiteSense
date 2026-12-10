@@ -33,6 +33,7 @@ def find_similar_cross_paper_claims(
     embeddings: np.ndarray,
     similarity_threshold: Optional[float] = None,
     top_k: Optional[int] = None,
+    exclude_categories: Optional[List[str]] = None,
 ) -> Dict:
     """
     Retrieve top-k semantically similar claim pairs from DIFFERENT papers.
@@ -42,6 +43,7 @@ def find_similar_cross_paper_claims(
     2. Only pairs with cosine similarity >= `similarity_threshold` are kept.
     3. Undirected pairs (A, B) and (B, A) are deduplicated so each pair is
        compared only once.
+    4. Claims belonging to `exclude_categories` (e.g. ['Objective']) are skipped.
 
     Returns:
         {
@@ -60,6 +62,7 @@ def find_similar_cross_paper_claims(
         else float(similarity_threshold)
     )
     k = config.TOP_K_SIMILAR_CLAIMS if top_k is None else int(top_k)
+    excluded = {cat.strip().lower() for cat in (exclude_categories or []) if cat}
 
     if not 0.0 <= threshold <= 1.0:
         return {
@@ -137,11 +140,15 @@ def find_similar_cross_paper_claims(
     candidate_pairs: List[Dict] = []
 
     for i, claim_i in enumerate(claims):
+        if claim_i.get("claim_category", "").strip().lower() in excluded:
+            continue
         paper_i = claim_i["paper_name"]
         scored_matches: List[Tuple[int, float]] = []
 
         for j, claim_j in enumerate(claims):
             if i == j:
+                continue
+            if claim_j.get("claim_category", "").strip().lower() in excluded:
                 continue
             # Strictly exclude claims from the same paper
             if claim_j["paper_name"] == paper_i:

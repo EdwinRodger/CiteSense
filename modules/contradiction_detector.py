@@ -15,7 +15,11 @@ import groq
 from groq import Groq
 
 import config
-from modules.claim_extractor import _strip_markdown_fences, get_groq_client
+from modules.claim_extractor import (
+    _strip_markdown_fences,
+    build_completion_kwargs,
+    get_groq_client,
+)
 from prompts.comparison_prompt import (
     COMPARISON_SYSTEM_PROMPT,
     VALID_CLASSIFICATIONS,
@@ -164,9 +168,7 @@ def compare_claim_pair(
                     {"role": "system", "content": COMPARISON_SYSTEM_PROMPT},
                     {"role": "user", "content": user_prompt},
                 ],
-                temperature=config.GROQ_TEMPERATURE,
-                max_tokens=config.GROQ_MAX_TOKENS,
-                response_format={"type": "json_object"},
+                **build_completion_kwargs(active_model),
             )
 
             raw_content = completion.choices[0].message.content or ""
@@ -212,11 +214,18 @@ def compare_claim_pair(
                 "auth_error": True,
             }
         except groq.RateLimitError as exc:
+            err_text = str(exc)
+            is_daily_limit = "tokens per day" in err_text.lower() or "tpd" in err_text.lower()
+            tip = (
+                " Tip: Switch to another Groq model in the sidebar (e.g. `openai/gpt-oss-20b`)."
+                if is_daily_limit
+                else ""
+            )
             last_error = (
                 f"Groq API rate limit reached while comparing "
-                f"{pair.get('pair_id', 'pair')}: {exc}"
+                f"{pair.get('pair_id', 'pair')}: {exc}{tip}"
             )
-            if attempt < max_retries:
+            if not is_daily_limit and attempt < max_retries:
                 time.sleep(retry_delay_seconds * (attempt + 1))
                 continue
             return {
@@ -224,6 +233,19 @@ def compare_claim_pair(
                 "comparison": None,
                 "error": last_error,
                 "rate_limited": True,
+                "auth_error": False,
+            }
+        except groq.BadRequestError as exc:
+            last_error = (
+                f"Groq request validation error comparing {pair.get('pair_id', 'pair')}: {exc}"
+            )
+            if "json_validate_failed" in str(exc) and attempt < max_retries:
+                continue
+            return {
+                "success": False,
+                "comparison": None,
+                "error": last_error,
+                "rate_limited": False,
                 "auth_error": False,
             }
         except (groq.APIConnectionError, groq.APIStatusError) as exc:

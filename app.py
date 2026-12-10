@@ -794,6 +794,12 @@ def render_contradiction_page() -> None:
         step=1,
         key="similarity_top_k_input",
     )
+    skip_objectives = st.checkbox(
+        "Focus on findings, results & conclusions (skip 'Objective' claims)",
+        value=True,
+        key="skip_objective_claims_chk",
+        help="Skips purely introductory goal statements ('We study X...') so retrieval focuses on empirical findings and conclusions.",
+    )
     col_btn.write("")
     col_btn.write("")
     if col_btn.button("Find Similar Cross-Paper Claims", type="primary", key="run_retrieval_btn"):
@@ -807,6 +813,7 @@ def render_contradiction_page() -> None:
                     embeddings=emb_res["embeddings"],
                     similarity_threshold=threshold,
                     top_k=int(top_k),
+                    exclude_categories=["Objective"] if skip_objectives else None,
                 )
                 if not search_res["success"]:
                     st.error(search_res["error"])
