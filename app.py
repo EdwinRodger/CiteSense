@@ -723,11 +723,10 @@ def render_claims_page() -> None:
 def render_contradiction_page() -> None:
     """Render Section 4: Semantic Retrieval & Contradiction Analysis (Phases 5–7)."""
     st.header("Contradiction Analysis")
-    st.write(
+    render_page_subtitle(
         "Step 1 retrieves semantically related cross-paper claim pairs locally using "
-        "Sentence Transformers (`all-MiniLM-L6-v2`) and cosine similarity. Step 2 sends "
-        "retrieved pairs to Groq to classify `SUPPORT`, `CONTRADICTION`, "
-        "`POTENTIAL_CONFLICT`, or `NEUTRAL`."
+        "Sentence Transformers (all-MiniLM-L6-v2) and cosine similarity. Step 2 classifies "
+        "each pair into SUPPORT, CONTRADICTION, POTENTIAL_CONFLICT, or NEUTRAL via Groq."
     )
 
     claims = st.session_state.extracted_claims
@@ -752,120 +751,131 @@ def render_contradiction_page() -> None:
             st.error(msg)
     st.session_state.comparison_feedback = []
 
-    st.subheader("Step 1: Retrieve Semantically Similar Cross-Paper Claims")
-    col_thresh, col_topk, col_btn = st.columns([2, 1, 1.5])
-    threshold = col_thresh.slider(
-        "Cosine Similarity Threshold",
-        min_value=0.30,
-        max_value=0.90,
-        value=float(config.SIMILARITY_THRESHOLD),
-        step=0.05,
-        key="similarity_threshold_slider",
-    )
-    top_k = col_topk.number_input(
-        "Top-K per Claim",
-        min_value=1,
-        max_value=10,
-        value=int(config.TOP_K_SIMILAR_CLAIMS),
-        step=1,
-        key="similarity_top_k_input",
-    )
-    skip_objectives = st.checkbox(
-        "Focus on findings, results & conclusions (skip 'Objective' claims)",
-        value=True,
-        key="skip_objective_claims_chk",
-        help="Skips purely introductory goal statements ('We study X...') so retrieval focuses on empirical findings and conclusions.",
-    )
-    col_btn.write("")
-    col_btn.write("")
-    if col_btn.button("Find Similar Cross-Paper Claims", type="primary", key="run_retrieval_btn"):
-        with st.spinner("Generating embeddings and computing cosine similarity..."):
-            emb_res = generate_claim_embeddings(claims)
-            if not emb_res["success"]:
-                st.error(emb_res["error"])
-            else:
-                search_res = find_similar_cross_paper_claims(
-                    claims=claims,
-                    embeddings=emb_res["embeddings"],
-                    similarity_threshold=threshold,
-                    top_k=int(top_k),
-                    exclude_categories=["Objective"] if skip_objectives else None,
-                )
-                if not search_res["success"]:
-                    st.error(search_res["error"])
+    with st.container(border=True):
+        st.subheader("Step 1: Retrieve Semantically Similar Cross-Paper Claims")
+        col_thresh, col_topk, col_btn = st.columns([2, 1, 1.5])
+        threshold = col_thresh.slider(
+            "Cosine Similarity Threshold",
+            min_value=0.30,
+            max_value=0.90,
+            value=float(config.SIMILARITY_THRESHOLD),
+            step=0.05,
+            key="similarity_threshold_slider",
+        )
+        top_k = col_topk.number_input(
+            "Top-K per Claim",
+            min_value=1,
+            max_value=10,
+            value=int(config.TOP_K_SIMILAR_CLAIMS),
+            step=1,
+            key="similarity_top_k_input",
+        )
+        skip_objectives = st.checkbox(
+            "Focus on findings, results & conclusions (skip 'Objective' claims)",
+            value=True,
+            key="skip_objective_claims_chk",
+            help="Skips purely introductory goal statements ('We study X...') so retrieval focuses on empirical findings and conclusions.",
+        )
+        col_btn.write("")
+        col_btn.write("")
+        if col_btn.button(
+            "Find Similar Cross-Paper Claims",
+            type="primary",
+            key="run_retrieval_btn",
+            use_container_width=True,
+        ):
+            with st.spinner("Generating embeddings and computing cosine similarity..."):
+                emb_res = generate_claim_embeddings(claims)
+                if not emb_res["success"]:
+                    st.error(emb_res["error"])
                 else:
-                    st.session_state.candidate_pairs = search_res["pairs"]
-                    st.session_state.comparisons = []
+                    search_res = find_similar_cross_paper_claims(
+                        claims=claims,
+                        embeddings=emb_res["embeddings"],
+                        similarity_threshold=threshold,
+                        top_k=int(top_k),
+                        exclude_categories=["Objective"] if skip_objectives else None,
+                    )
+                    if not search_res["success"]:
+                        st.error(search_res["error"])
+                    else:
+                        st.session_state.candidate_pairs = search_res["pairs"]
+                        st.session_state.comparisons = []
+                        persist_current_session()
+                        feedback: List[Tuple[str, str]] = [
+                            ("warning", w) for w in search_res["warnings"]
+                        ]
+                        if search_res["pairs"]:
+                            feedback.append(
+                                (
+                                    "success",
+                                    f"Retrieved {len(search_res['pairs'])} cross-paper claim pair(s) "
+                                    f"(threshold >= {threshold:.2f}).",
+                                )
+                            )
+                        st.session_state.comparison_feedback = feedback
+                        st.rerun()
+
+    pairs = st.session_state.candidate_pairs
+    if pairs:
+        with st.container(border=True):
+            st.subheader(f"Step 2: Detect Contradictions & Support ({len(pairs)} pair(s) ready)")
+
+            if not config.is_groq_configured():
+                st.error("Groq API key is missing. Add `GROQ_API_KEY` to `.env` to run comparisons.")
+            else:
+                p_col1, p_col2 = st.columns([2, 1.2])
+                pair_cap_choice = p_col1.selectbox(
+                    "Pairs to classify with Groq",
+                    options=["Top 10 pairs", "Top 20 pairs", "All pairs"],
+                    index=0,
+                    key="comparison_pair_scope",
+                )
+                pair_cap_map = {"Top 10 pairs": 10, "Top 20 pairs": 20, "All pairs": None}
+                max_pairs = pair_cap_map[pair_cap_choice]
+
+                p_col2.write("")
+                p_col2.write("")
+                if p_col2.button(
+                    "Analyze Pairs with Groq",
+                    type="primary",
+                    key="run_comparison_btn",
+                    use_container_width=True,
+                ):
+                    progress_bar = st.progress(0, text="Starting Groq claim comparison...")
+
+                    def on_compare_progress(current: int, total: int, pair_label: str) -> None:
+                        ratio = min(1.0, current / max(1, total))
+                        progress_bar.progress(
+                            ratio,
+                            text=f"Comparing {pair_label} ({current}/{total}) via Groq...",
+                        )
+
+                    with st.spinner("Comparing cross-paper claims via Groq..."):
+                        comp_res = detect_contradictions(
+                            candidate_pairs=pairs,
+                            model=st.session_state.selected_groq_model,
+                            max_pairs=max_pairs,
+                            progress_callback=on_compare_progress,
+                        )
+
+                    progress_bar.empty()
+                    st.session_state.comparisons = comp_res["comparisons"]
+                    st.session_state.generated_report_pdf = None
+                    st.session_state.report_summary_text = ""
                     persist_current_session()
-                    feedback: List[Tuple[str, str]] = [
-                        ("warning", w) for w in search_res["warnings"]
-                    ]
-                    if search_res["pairs"]:
+                    feedback = [("warning", w) for w in comp_res["warnings"]]
+                    for err in comp_res["errors"]:
+                        feedback.append(("error", err))
+                    if comp_res["comparisons"]:
                         feedback.append(
                             (
                                 "success",
-                                f"Retrieved {len(search_res['pairs'])} cross-paper claim pair(s) "
-                                f"(threshold >= {threshold:.2f}).",
+                                f"Classified {len(comp_res['comparisons'])} cross-paper comparison(s).",
                             )
                         )
                     st.session_state.comparison_feedback = feedback
                     st.rerun()
-
-    pairs = st.session_state.candidate_pairs
-    if pairs:
-        st.divider()
-        st.subheader(f"Step 2: Detect Contradictions & Support ({len(pairs)} pair(s) ready)")
-
-        if not config.is_groq_configured():
-            st.error("Groq API key is missing. Add `GROQ_API_KEY` to `.env` to run comparisons.")
-        else:
-            p_col1, p_col2 = st.columns([2, 1.2])
-            pair_cap_choice = p_col1.selectbox(
-                "Pairs to classify with Groq",
-                options=["Top 10 pairs", "Top 20 pairs", "All pairs"],
-                index=0,
-                key="comparison_pair_scope",
-            )
-            pair_cap_map = {"Top 10 pairs": 10, "Top 20 pairs": 20, "All pairs": None}
-            max_pairs = pair_cap_map[pair_cap_choice]
-
-            p_col2.write("")
-            p_col2.write("")
-            if p_col2.button("Analyze Pairs with Groq", type="primary", key="run_comparison_btn"):
-                progress_bar = st.progress(0, text="Starting Groq claim comparison...")
-
-                def on_compare_progress(current: int, total: int, pair_label: str) -> None:
-                    ratio = min(1.0, current / max(1, total))
-                    progress_bar.progress(
-                        ratio,
-                        text=f"Comparing {pair_label} ({current}/{total}) via Groq...",
-                    )
-
-                with st.spinner("Comparing cross-paper claims via Groq..."):
-                    comp_res = detect_contradictions(
-                        candidate_pairs=pairs,
-                        model=st.session_state.selected_groq_model,
-                        max_pairs=max_pairs,
-                        progress_callback=on_compare_progress,
-                    )
-
-                progress_bar.empty()
-                st.session_state.comparisons = comp_res["comparisons"]
-                st.session_state.generated_report_pdf = None
-                st.session_state.report_summary_text = ""
-                persist_current_session()
-                feedback = [("warning", w) for w in comp_res["warnings"]]
-                for err in comp_res["errors"]:
-                    feedback.append(("error", err))
-                if comp_res["comparisons"]:
-                    feedback.append(
-                        (
-                            "success",
-                            f"Classified {len(comp_res['comparisons'])} cross-paper comparison(s).",
-                        )
-                    )
-                st.session_state.comparison_feedback = feedback
-                st.rerun()
 
     comparisons = st.session_state.comparisons
     if comparisons:
@@ -882,6 +892,8 @@ def render_contradiction_page() -> None:
         m2.metric("Potential Conflicts", c_pot)
         m3.metric("Supporting", c_sup)
         m4.metric("Neutral", c_neu)
+
+        render_breakdown_bar(c_sup, c_contra, c_pot, c_neu)
 
         comp_papers = sorted(
             {c["paper_a"] for c in comparisons} | {c["paper_b"] for c in comparisons}
@@ -927,23 +939,49 @@ def render_contradiction_page() -> None:
             cb = pair["claim_b"]
             with st.container(border=True):
                 st.markdown(
-                    f"**{pair['pair_id']}** | Cosine Similarity: **{pair['similarity_score']:.4f}**"
+                    f"""
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem;">
+                        <span class="cs-mono" style="font-weight:700;font-size:0.9rem;color:#0F172A;">{escape(str(pair['pair_id']))}</span>
+                        <span class="cs-badge cs-badge-info">Cosine Similarity: {pair['similarity_score']:.4f}</span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
                 c1, c2 = st.columns(2)
                 with c1:
-                    st.markdown(f"**{ca['paper_name']}** (Page **{ca['page_number']}** | `{ca['claim_id']}`)")
-                    st.write(ca["claim_text"])
+                    st.markdown(
+                        f"""
+                        <div class="cs-claim-panel">
+                            <div class="cs-claim-panel-header">
+                                <span class="cs-paper-title">{escape(str(ca['paper_name']))}</span>
+                                <span class="cs-page-pill">Page {escape(str(ca['page_number']))} · {escape(str(ca['claim_id']))}</span>
+                            </div>
+                            <div class="cs-claim-body">{escape(str(ca['claim_text']))}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
                 with c2:
-                    st.markdown(f"**{cb['paper_name']}** (Page **{cb['page_number']}** | `{cb['claim_id']}`)")
-                    st.write(cb["claim_text"])
+                    st.markdown(
+                        f"""
+                        <div class="cs-claim-panel">
+                            <div class="cs-claim-panel-header">
+                                <span class="cs-paper-title">{escape(str(cb['paper_name']))}</span>
+                                <span class="cs-page-pill">Page {escape(str(cb['page_number']))} · {escape(str(cb['claim_id']))}</span>
+                            </div>
+                            <div class="cs-claim-body">{escape(str(cb['claim_text']))}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
 
 def render_supporting_findings_page() -> None:
     """Render Section 5: Supporting Findings across research papers."""
     st.header("Supporting Findings")
-    st.write(
-        "Review cross-paper claims classified as **SUPPORT**, where multiple papers "
-        "provide consistent or reinforcing evidence with exact page references."
+    render_page_subtitle(
+        "Review cross-paper claims classified as SUPPORT, where multiple papers provide "
+        "consistent or reinforcing evidence with exact page references."
     )
 
     comparisons = st.session_state.comparisons
@@ -962,7 +1000,8 @@ def render_supporting_findings_page() -> None:
     sup_papers = sorted(
         {c["paper_a"] for c in supporting} | {c["paper_b"] for c in supporting}
     )
-    selected_paper = st.selectbox(
+    sf_col1, sf_col2 = st.columns([2, 1])
+    selected_paper = sf_col1.selectbox(
         "Filter Supporting Findings by Paper",
         options=["All Papers"] + sup_papers,
         key="supporting_paper_filter",
@@ -976,7 +1015,7 @@ def render_supporting_findings_page() -> None:
         or c["paper_b"] == selected_paper
     ]
 
-    st.metric("Supporting Relationships Found", len(filtered))
+    sf_col2.metric("Supporting Relationships Found", len(filtered))
     st.divider()
 
     for comp in filtered:
@@ -986,11 +1025,10 @@ def render_supporting_findings_page() -> None:
 def render_report_page() -> None:
     """Render Section 6: Research Comparison Report (ReportLab PDF export)."""
     st.header("Research Comparison Report")
-    st.write(
-        "Generate a downloadable, evidence-traceable PDF report containing uploaded "
-        "papers, extracted claims, all classified relationships (`CONTRADICTION`, "
-        "`POTENTIAL_CONFLICT`, `SUPPORT`, `NEUTRAL`), explanations, experimental-condition "
-        "comparisons, original page numbers, and an overall research summary."
+    render_page_subtitle(
+        "Generate a downloadable, evidence-traceable PDF report containing uploaded papers, "
+        "extracted claims, all classified relationships, explanations, experimental conditions, "
+        "original page numbers, and an overall research summary."
     )
 
     papers = st.session_state.uploaded_papers
@@ -1015,67 +1053,75 @@ def render_report_page() -> None:
             "or run **Contradiction Analysis** first for a complete comparison report."
         )
 
-    st.divider()
-    st.subheader("Overall Research Summary")
+    with st.container(border=True):
+        st.subheader("Overall Research Summary")
 
-    if not st.session_state.report_summary_text.strip():
-        st.session_state.report_summary_text = build_default_summary(
-            papers, claims, comparisons
+        if not st.session_state.report_summary_text.strip():
+            st.session_state.report_summary_text = build_default_summary(
+                papers, claims, comparisons
+            )
+
+        if comparisons and config.is_groq_configured():
+            if st.button("Generate AI Summary (via Groq)", key="generate_ai_summary_btn"):
+                with st.spinner("Generating overall research summary via Groq..."):
+                    ai_res = generate_ai_research_summary(
+                        papers=papers,
+                        claims=claims,
+                        comparisons=comparisons,
+                        model=st.session_state.selected_groq_model,
+                    )
+                st.session_state.report_summary_text = ai_res["summary"]
+                if ai_res["used_ai"]:
+                    st.success("Generated AI research summary.")
+                elif ai_res["error"]:
+                    st.warning(f"Used deterministic summary fallback ({ai_res['error']}).")
+
+        summary_input = st.text_area(
+            "Summary text included in the PDF report (editable)",
+            key="report_summary_text",
+            height=130,
         )
 
-    if comparisons and config.is_groq_configured():
-        if st.button("Generate AI Summary (via Groq)", key="generate_ai_summary_btn"):
-            with st.spinner("Generating overall research summary via Groq..."):
-                ai_res = generate_ai_research_summary(
+    with st.container(border=True):
+        st.subheader("Export PDF Report")
+        btn_col1, btn_col2 = st.columns([1, 1])
+        if btn_col1.button(
+            "Generate PDF Comparison Report",
+            type="primary",
+            key="build_pdf_report_btn",
+            use_container_width=True,
+        ):
+            with st.spinner("Building PDF comparison report with ReportLab..."):
+                report_res = generate_comparison_report_pdf(
                     papers=papers,
                     claims=claims,
                     comparisons=comparisons,
-                    model=st.session_state.selected_groq_model,
+                    overall_summary=summary_input,
                 )
-            st.session_state.report_summary_text = ai_res["summary"]
-            if ai_res["used_ai"]:
-                st.success("Generated AI research summary.")
-            elif ai_res["error"]:
-                st.warning(f"Used deterministic summary fallback ({ai_res['error']}).")
 
-    summary_input = st.text_area(
-        "Summary text included in the PDF report (editable)",
-        key="report_summary_text",
-        height=130,
-    )
+            if not report_res["success"]:
+                st.error(report_res["error"])
+            else:
+                st.session_state.generated_report_pdf = {
+                    "bytes": report_res["pdf_bytes"],
+                    "filename": report_res["filename"],
+                }
+                st.success(
+                    f"PDF report generated ({len(report_res['pdf_bytes']) // 1024} KB). "
+                    "Click Download PDF Report to save."
+                )
 
-    st.divider()
-    if st.button("Generate PDF Comparison Report", type="primary", key="build_pdf_report_btn"):
-        with st.spinner("Building PDF comparison report with ReportLab..."):
-            report_res = generate_comparison_report_pdf(
-                papers=papers,
-                claims=claims,
-                comparisons=comparisons,
-                overall_summary=summary_input,
+        ready_pdf = st.session_state.generated_report_pdf
+        if ready_pdf:
+            btn_col2.download_button(
+                label="Download PDF Report",
+                data=ready_pdf["bytes"],
+                file_name=ready_pdf["filename"],
+                mime="application/pdf",
+                type="primary",
+                key="download_pdf_report_btn",
+                use_container_width=True,
             )
-
-        if not report_res["success"]:
-            st.error(report_res["error"])
-        else:
-            st.session_state.generated_report_pdf = {
-                "bytes": report_res["pdf_bytes"],
-                "filename": report_res["filename"],
-            }
-            st.success(
-                f"PDF report generated ({len(report_res['pdf_bytes']) // 1024} KB). "
-                "Click below to download."
-            )
-
-    ready_pdf = st.session_state.generated_report_pdf
-    if ready_pdf:
-        st.download_button(
-            label="Download PDF Report",
-            data=ready_pdf["bytes"],
-            file_name=ready_pdf["filename"],
-            mime="application/pdf",
-            type="primary",
-            key="download_pdf_report_btn",
-        )
 
 
 def render_placeholder_section(title: str, description: str, phase_hint: str) -> None:
