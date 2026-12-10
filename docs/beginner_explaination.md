@@ -401,3 +401,52 @@ Phase 7 ties the entire pipeline into a cohesive, interactive Streamlit dashboar
 
 3. **Q: How do you prevent automated tests from corrupting the user's real SQLite database?**  
    **A:** An `autouse` fixture in `tests/conftest.py` redirects `config.DATABASE_PATH` to pytest's temporary folder (`tmp_path`) for every test run.
+
+
+---
+
+## Phase 8: PDF Comparison Report Generation (ReportLab)
+
+### Overview
+Phase 8 adds downloadable, evidence-traceable PDF comparison reports using **ReportLab**. Researchers can optionally generate an AI-synthesized overall summary via Groq (with a deterministic fallback), review or edit the summary, build the formatted PDF in memory, and download it directly from the Streamlit interface.
+
+### Files & What Each One Does
+
+1. **`modules/report_generator.py`**
+   - **What it does:** Builds multi-page structured PDF reports using ReportLab Platypus (`SimpleDocTemplate`, `Paragraph`, `Table`, `TableStyle`).
+   - **Key Functions:**
+     - `_safe_text(value)`: Uses `xml.sax.saxutils.escape` on all dynamic strings before passing them to ReportLab `Paragraph` objects so mathematical symbols (`<`, `>`, `&`) in scientific claims never break XML parsing.
+     - `build_default_summary(papers, claims, comparisons)`: Generates an instant, factual summary count without needing an API call.
+     - `generate_ai_research_summary(papers, claims, comparisons)`: Optionally asks Groq to synthesize a concise 4–5 sentence academic overview based strictly on the comparison findings, falling back cleanly to `build_default_summary` on errors.
+     - `generate_comparison_report_pdf(...)`: Renders all 13 required sections (Project title, Analysis date, Overall research summary + metrics table, Uploaded research papers, Contradictory relationships, Potential conflicts, Supporting relationships, Neutral relationships, Explanations, Experimental-condition comparisons, Source paper names, Original page numbers, and Extracted claims) into PDF bytes (`io.BytesIO`) and optionally writes to disk.
+
+2. **`app.py` (Phase 8 Integration)**
+   - Built `render_report_page()` for **Research Comparison Report**:
+     - Shows included paper, claim, and comparison counts.
+     - Provides **Generate AI Summary (via Groq)** plus an editable **Overall Research Summary** text area.
+     - Provides **Generate PDF Comparison Report** and **Download PDF Report** (`st.download_button`) buttons.
+     - Clears stale generated PDFs automatically whenever uploaded papers, extracted claims, or comparisons change.
+
+3. **`tests/test_report_generator.py`**
+   - Tests empty-input rejection, ReportLab XML escaping (`< 500ms`, `>`, `&`), PyMuPDF verification that generated PDFs contain all relationship sections, source papers, and exact page numbers, and Streamlit `AppTest` PDF export flow.
+
+---
+
+### Important Concepts & Why Design Choices Were Selected
+
+- **ReportLab Platypus (`SimpleDocTemplate` + `Table` + `Paragraph`)**: Handles automatic text wrapping inside table cells and repeating header rows (`repeatRows=1`) across multi-page reports, which low-level canvas drawing (`canvas.drawString`) does not handle automatically.
+- **XML Entity Escaping (`xml.sax.saxutils.escape`)**: Because ReportLab `Paragraph` parses inline markup tags like `<b>` and `<br/>`, unescaped `<` or `&` characters in academic text (e.g., `n < 500` or `A & B`) would otherwise raise parser errors.
+- **In-Memory `BytesIO` Generation**: Generating the PDF into `io.BytesIO` feeds `st.download_button` directly without leaving temporary report files cluttered on disk.
+
+---
+
+### Likely Viva Questions & Answers (Phase 8)
+
+1. **Q: Why did you choose ReportLab Platypus (`SimpleDocTemplate`) instead of drawing manually with `reportlab.pdfgen.canvas`?**  
+   **A:** Platypus manages page breaks, multi-line paragraph wrapping inside tables, and repeating table headers automatically—critical when claim texts and explanations have variable lengths.
+
+2. **Q: What special problem can happen when putting research text into ReportLab `Paragraph` elements, and how did you prevent it?**  
+   **A:** Research papers frequently include `<`, `>`, and `&` symbols (such as `< 500 samples` or `p < 0.05`). ReportLab interprets `<...>` as XML tags, so we sanitize every dynamic field using `xml.sax.saxutils.escape()`.
+
+3. **Q: How does the PDF report preserve source traceability?**  
+   **A:** Every comparison table and extracted claim row explicitly prints the original PDF filename, 1-indexed `Page N`, experimental conditions, and verbatim evidence quote directly from our validated metadata.
