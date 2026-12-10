@@ -241,3 +241,62 @@ Phase 4 integrates the **Groq API** (`groq` Python SDK) to extract structured re
 
 4. **Q: Why do you cap or allow choosing how many chunks per paper to analyze?**  
    **A:** Full research papers can have 50–100+ chunks. Letting users pick a smaller cap (e.g., 5 or 15 chunks) makes demos fast and avoids hitting free-tier token-per-minute limits, while `"All chunks"` remains available for complete analysis.
+
+
+---
+
+## Phase 5: Embeddings & Semantic Retrieval (RAG Retrieval Layer)
+
+### Overview
+Phase 5 builds the local semantic retrieval layer of our RAG pipeline. Instead of sending every possible claim pair from 2–5 papers to the LLM (which is slow, expensive, and compares unrelated topics), we convert extracted claims into dense numeric vectors using **Sentence Transformers (`all-MiniLM-L6-v2`)**, store them in **NumPy** arrays, compute **cosine similarity** with **scikit-learn**, and retrieve only the most semantically related cross-paper claim pairs above a configurable threshold.
+
+Also included before Phase 5: improved the Phase 4 extraction progress bar (`detailed_progress_callback`) to display per-paper chunk progress alongside the overall progress (`Analyzing '<paper>': chunk X/Y (overall A/B)...`), and made the sidebar `Claims` count refresh immediately after extraction.
+
+### Files & What Each One Does
+
+1. **`modules/embedding_generator.py`**
+   - **What it does:** Loads and caches the pretrained `all-MiniLM-L6-v2` model locally and converts extracted claims into 384-dimensional L2-normalized NumPy vectors.
+   - **Key Functions:**
+     - `load_embedding_model()`: Caches the `SentenceTransformer` instance in `_MODEL_CACHE` so the model is only loaded once per session.
+     - `build_claim_embedding_text(claim)`: Combines `claim_text` with `dataset` and `evaluation_metric` (when specified) so claims studying the same datasets/metrics align more strongly.
+     - `generate_claim_embeddings(claims)`: Validates non-empty claims, encodes texts via `model.encode(..., normalize_embeddings=True, convert_to_numpy=True)`, and returns a float32 NumPy matrix of shape `(N, 384)` with clear error handling.
+
+2. **`modules/similarity_search.py`**
+   - **What it does:** Finds semantically related claim pairs across *different* research papers.
+   - **Key Functions:**
+     - `compute_similarity_matrix(embeddings)`: Validates a 2D NumPy array and computes pairwise scores via `sklearn.metrics.pairwise.cosine_similarity`.
+     - `find_similar_cross_paper_claims(claims, embeddings, similarity_threshold, top_k)`:
+       - Strictly skips pairs where `claim_a["paper_name"] == claim_b["paper_name"]` (same-paper claims are never paired).
+       - Keeps only pairs with `cosine_similarity >= similarity_threshold` (default `0.55`).
+       - Keeps up to `top_k` best matches per claim (default `3`), deduplicates symmetric pairs `(A, B)` and `(B, A)`, sorts strongest matches first, and assigns `PAIR-001`, `PAIR-002`, ... IDs.
+
+3. **`app.py` (Phase 5 Integration)**
+   - Added `render_contradiction_page()` under **Contradiction Analysis** with a live **Cosine Similarity Threshold** slider, **Top-K per Claim** input, **Find Similar Cross-Paper Claims** button, and side-by-side preview cards for retrieved candidate pairs (`PAIR-001`, similarity score, paper names, and page numbers).
+
+4. **`tests/test_similarity_search.py`**
+   - Tests embedding text construction, empty/invalid input error handling, strict same-paper exclusion, threshold & top-k filtering, symmetric pair deduplication, real `all-MiniLM-L6-v2` `(4, 384)` normalized embeddings, and Streamlit `AppTest` UI retrieval.
+
+---
+
+### Important Concepts & Why Technologies Were Selected
+
+- **Sentence Embeddings (`all-MiniLM-L6-v2`)**: Maps sentences with similar meaning (e.g., *"Random Forest beats SVM"* and *"SVM outperforms Random Forest"*) close together in 384-dimensional vector space even when exact wording differs.
+- **Cosine Similarity (`sklearn.metrics.pairwise.cosine_similarity`)**: Measures the angle between two embedding vectors (`-1` to `1`, typically `0` to `1` for sentence embeddings). A higher score means the two claims talk about the same topic/entities.
+- **Why NumPy + scikit-learn instead of FAISS/ChromaDB?**: For 2–5 research papers (~20–200 claims), an in-memory NumPy array + `cosine_similarity` computes in milliseconds, requires zero database server setup, and is transparent to inspect and explain in a viva.
+- **Why Exclude Same-Paper Claims?**: Comparing two claims from the same paper does not detect cross-paper disagreements and wastes LLM calls.
+
+---
+
+### Likely Viva Questions & Answers (Phase 5)
+
+1. **Q: Why use embeddings and cosine similarity before calling the Groq LLM?**  
+   **A:** Comparing every claim against every other claim from other papers grows quadratically ($O(n^2)$) and compares unrelated sentences (like GPU memory vs accuracy). Embeddings + cosine similarity filter down to only topically related pairs before calling Groq.
+
+2. **Q: Why does a high cosine similarity score NOT mean two claims agree?**  
+   **A:** Cosine similarity measures *topical relatedness*, not logical agreement. *"Algorithm X beats Y on UCI"* and *"Algorithm Y beats X on UCI"* have very high cosine similarity because they share the same entities and topic—which is why we retrieve them and let the Phase 6 LLM classify `SUPPORT` vs `CONTRADICTION`.
+
+3. **Q: What does `normalize_embeddings=True` do?**  
+   **A:** It scales every embedding vector to unit L2 length (`||v|| = 1.0`), making cosine similarity mathematically cleaner and equivalent to a dot product.
+
+4. **Q: Why did you avoid FAISS or ChromaDB?**  
+   **A:** For 2–5 papers, NumPy + `cosine_similarity` handles retrieval in milliseconds with minimal dependencies and straightforward, viva-friendly code.
