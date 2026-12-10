@@ -24,6 +24,11 @@ from modules.database import (
 )
 from modules.embedding_generator import generate_claim_embeddings
 from modules.pdf_processor import extract_text_from_pdf
+from modules.report_generator import (
+    build_default_summary,
+    generate_ai_research_summary,
+    generate_comparison_report_pdf,
+)
 from modules.similarity_search import find_similar_cross_paper_claims
 from modules.text_chunker import chunk_extracted_pages
 from prompts.comparison_prompt import VALID_CLASSIFICATIONS
@@ -183,6 +188,8 @@ def sync_extracted_data(persist: bool = True) -> None:
     st.session_state.extracted_claims = []
     st.session_state.candidate_pairs = []
     st.session_state.comparisons = []
+    st.session_state.generated_report_pdf = None
+    st.session_state.report_summary_text = ""
 
     if persist:
         persist_current_session()
@@ -216,6 +223,10 @@ def init_session_state() -> None:
         st.session_state.candidate_pairs = []
     if "comparison_feedback" not in st.session_state:
         st.session_state.comparison_feedback = []
+    if "generated_report_pdf" not in st.session_state:
+        st.session_state.generated_report_pdf = None
+    if "report_summary_text" not in st.session_state:
+        st.session_state.report_summary_text = ""
     if "last_saved_at" not in st.session_state:
         st.session_state.last_saved_at = None
     if "selected_groq_model" not in st.session_state:
@@ -665,6 +676,8 @@ def render_claims_page() -> None:
         st.session_state.extracted_claims = result["claims"]
         st.session_state.candidate_pairs = []
         st.session_state.comparisons = []
+        st.session_state.generated_report_pdf = None
+        st.session_state.report_summary_text = ""
         persist_current_session()
 
         feedback: List[Tuple[str, str]] = []
@@ -855,6 +868,8 @@ def render_contradiction_page() -> None:
 
                 progress_bar.empty()
                 st.session_state.comparisons = comp_res["comparisons"]
+                st.session_state.generated_report_pdf = None
+                st.session_state.report_summary_text = ""
                 persist_current_session()
                 feedback = [("warning", w) for w in comp_res["warnings"]]
                 for err in comp_res["errors"]:
@@ -985,6 +1000,101 @@ def render_supporting_findings_page() -> None:
         render_comparison_card(comp, expand_details=True)
 
 
+def render_report_page() -> None:
+    """Render Section 6: Research Comparison Report (ReportLab PDF export)."""
+    st.header("Research Comparison Report")
+    st.write(
+        "Generate a downloadable, evidence-traceable PDF report containing uploaded "
+        "papers, extracted claims, all classified relationships (`CONTRADICTION`, "
+        "`POTENTIAL_CONFLICT`, `SUPPORT`, `NEUTRAL`), explanations, experimental-condition "
+        "comparisons, original page numbers, and an overall research summary."
+    )
+
+    papers = st.session_state.uploaded_papers
+    claims = st.session_state.extracted_claims
+    comparisons = st.session_state.comparisons
+
+    if not papers and not claims and not comparisons:
+        st.info(
+            "No analysis data available yet. Upload PDFs and run claim extraction and "
+            "contradiction analysis first."
+        )
+        return
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Papers Included", len(papers))
+    c2.metric("Claims Included", len(claims))
+    c3.metric("Comparisons Included", len(comparisons))
+
+    if not comparisons:
+        st.warning(
+            "Comparisons have not been run yet. You can still export papers and claims, "
+            "or run **Contradiction Analysis** first for a complete comparison report."
+        )
+
+    st.divider()
+    st.subheader("Overall Research Summary")
+
+    if not st.session_state.report_summary_text.strip():
+        st.session_state.report_summary_text = build_default_summary(
+            papers, claims, comparisons
+        )
+
+    if comparisons and config.is_groq_configured():
+        if st.button("Generate AI Summary (via Groq)", key="generate_ai_summary_btn"):
+            with st.spinner("Generating overall research summary via Groq..."):
+                ai_res = generate_ai_research_summary(
+                    papers=papers,
+                    claims=claims,
+                    comparisons=comparisons,
+                    model=st.session_state.selected_groq_model,
+                )
+            st.session_state.report_summary_text = ai_res["summary"]
+            if ai_res["used_ai"]:
+                st.success("Generated AI research summary.")
+            elif ai_res["error"]:
+                st.warning(f"Used deterministic summary fallback ({ai_res['error']}).")
+
+    summary_input = st.text_area(
+        "Summary text included in the PDF report (editable)",
+        key="report_summary_text",
+        height=130,
+    )
+
+    st.divider()
+    if st.button("Generate PDF Comparison Report", type="primary", key="build_pdf_report_btn"):
+        with st.spinner("Building PDF comparison report with ReportLab..."):
+            report_res = generate_comparison_report_pdf(
+                papers=papers,
+                claims=claims,
+                comparisons=comparisons,
+                overall_summary=summary_input,
+            )
+
+        if not report_res["success"]:
+            st.error(report_res["error"])
+        else:
+            st.session_state.generated_report_pdf = {
+                "bytes": report_res["pdf_bytes"],
+                "filename": report_res["filename"],
+            }
+            st.success(
+                f"PDF report generated ({len(report_res['pdf_bytes']) // 1024} KB). "
+                "Click below to download."
+            )
+
+    ready_pdf = st.session_state.generated_report_pdf
+    if ready_pdf:
+        st.download_button(
+            label="Download PDF Report",
+            data=ready_pdf["bytes"],
+            file_name=ready_pdf["filename"],
+            mime="application/pdf",
+            type="primary",
+            key="download_pdf_report_btn",
+        )
+
+
 def render_placeholder_section(title: str, description: str, phase_hint: str) -> None:
     """Render clean placeholder views for sections populated in later phases."""
     st.header(title)
@@ -1018,11 +1128,7 @@ def main() -> None:
     elif selected_page == "Supporting Findings":
         render_supporting_findings_page()
     elif selected_page == "Research Comparison Report":
-        render_placeholder_section(
-            "Research Comparison Report",
-            "Generate and download a structured PDF report summarizing uploaded papers, claims, comparisons, and traceable evidence.",
-            "This section will become active once ReportLab PDF report generation (Phase 8) is implemented.",
-        )
+        render_report_page()
 
 
 if __name__ == "__main__":
