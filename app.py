@@ -33,11 +33,12 @@ from modules.report_generator import (
 from modules.similarity_search import find_similar_cross_paper_claims
 from modules.text_chunker import chunk_extracted_pages
 from modules.ui_components import (
-    render_brand_header,
     render_breakdown_bar,
     render_claim_card_styled,
     render_comparison_card_styled,
+    render_footer,
     render_groq_status_pill,
+    render_navbar_brand,
     render_page_subtitle,
     render_sidebar_status,
     render_workflow_stepper,
@@ -58,6 +59,15 @@ NAV_SECTIONS: List[str] = [
     "Supporting Findings",
     "Research Comparison Report",
 ]
+
+NAV_SHORT_LABELS: Dict[str, str] = {
+    "Home / Dashboard": "Dashboard",
+    "Upload Research Papers": "Upload",
+    "Extracted Claims": "Claims",
+    "Contradiction Analysis": "Analysis",
+    "Supporting Findings": "Supporting",
+    "Research Comparison Report": "Report",
+}
 
 CLASSIFICATION_COLORS: Dict[str, str] = {
     "CONTRADICTION": "red",
@@ -225,6 +235,8 @@ def init_session_state() -> None:
         st.session_state.text_chunks = chunk_extracted_pages(all_pages)
         st.session_state.db_initialized = True
 
+    if "nav_section" not in st.session_state or st.session_state.nav_section not in NAV_SECTIONS:
+        st.session_state.nav_section = NAV_SECTIONS[0]
     if "uploader_key" not in st.session_state:
         st.session_state.uploader_key = 0
     if "upload_feedback" not in st.session_state:
@@ -260,49 +272,65 @@ def render_comparison_card(comp: Dict, expand_details: bool = False) -> None:
 # ---------------------------------------------------------------------------
 # Page Renderers
 # ---------------------------------------------------------------------------
-def render_sidebar() -> str:
-    """Render the sidebar navigation, model selector, and project status summary."""
-    with st.sidebar:
-        render_brand_header()
+def render_top_navbar() -> str:
+    """Render the webpage-style top navigation bar, status, and model settings popover."""
+    current_page = st.session_state.nav_section
+    paper_count = len(st.session_state.uploaded_papers)
 
-        selected_page = st.radio(
-            "Navigation",
-            options=NAV_SECTIONS,
-            key="nav_section",
-            label_visibility="collapsed",
-        )
+    with st.container(key="top_navbar_shell"):
+        cols = st.columns([1.8, 1.0, 0.9, 0.85, 0.9, 1.0, 0.85, 1.45])
 
-        st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
-        render_sidebar_status(
-            paper_count=len(st.session_state.uploaded_papers),
-            max_papers=config.MAX_PAPERS,
-            pages_count=len(st.session_state.extracted_pages),
-            chunks_count=len(st.session_state.text_chunks),
-            claims_count=len(st.session_state.extracted_claims),
-            comparisons_count=len(st.session_state.comparisons),
-            last_saved_at=st.session_state.last_saved_at,
-        )
+        with cols[0]:
+            render_navbar_brand()
 
-        model_options = list(config.SUPPORTED_GROQ_MODELS)
-        if config.GROQ_MODEL not in model_options:
-            st.caption(
-                f"Note: `.env` `GROQ_MODEL` (`{config.GROQ_MODEL}`) is not in the active "
-                f"preset list; defaulted to `{config.DEFAULT_GROQ_MODEL}`."
-            )
+        for idx, section in enumerate(NAV_SECTIONS):
+            is_active = current_page == section
+            label = NAV_SHORT_LABELS.get(section, section)
+            if cols[idx + 1].button(
+                label,
+                key=f"top_nav_{idx}",
+                type="primary" if is_active else "secondary",
+                use_container_width=True,
+            ):
+                if not is_active:
+                    st.session_state.nav_section = section
+                    st.rerun()
 
-        st.selectbox(
-            "Groq Model",
-            options=model_options,
-            key="selected_groq_model",
-            help="Choose an active Groq model for claim extraction and comparison.",
-        )
+        with cols[7]:
+            with st.popover(
+                f"⚙ {paper_count}/{config.MAX_PAPERS} Papers",
+                use_container_width=True,
+            ):
+                render_sidebar_status(
+                    paper_count=paper_count,
+                    max_papers=config.MAX_PAPERS,
+                    pages_count=len(st.session_state.extracted_pages),
+                    chunks_count=len(st.session_state.text_chunks),
+                    claims_count=len(st.session_state.extracted_claims),
+                    comparisons_count=len(st.session_state.comparisons),
+                    last_saved_at=st.session_state.last_saved_at,
+                )
 
-        render_groq_status_pill(
-            configured=config.is_groq_configured(),
-            model_name=st.session_state.selected_groq_model,
-        )
+                model_options = list(config.SUPPORTED_GROQ_MODELS)
+                if config.GROQ_MODEL not in model_options:
+                    st.caption(
+                        f"Note: `.env` `GROQ_MODEL` (`{config.GROQ_MODEL}`) is not in the active "
+                        f"preset list; defaulted to `{config.DEFAULT_GROQ_MODEL}`."
+                    )
 
-    return selected_page
+                st.selectbox(
+                    "Groq Model",
+                    options=model_options,
+                    key="selected_groq_model",
+                    help="Choose an active Groq model for claim extraction and comparison.",
+                )
+
+                render_groq_status_pill(
+                    configured=config.is_groq_configured(),
+                    model_name=st.session_state.selected_groq_model,
+                )
+
+    return st.session_state.nav_section
 
 
 def render_home_page() -> None:
@@ -1140,12 +1168,12 @@ def main() -> None:
         page_title="CiteSense — Research Contradiction Detector",
         page_icon="📄",
         layout="wide",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="collapsed",
     )
 
     inject_custom_css()
     init_session_state()
-    selected_page = render_sidebar()
+    selected_page = render_top_navbar()
 
     if selected_page == "Home / Dashboard":
         render_home_page()
@@ -1159,6 +1187,8 @@ def main() -> None:
         render_supporting_findings_page()
     elif selected_page == "Research Comparison Report":
         render_report_page()
+
+    render_footer()
 
 
 if __name__ == "__main__":
