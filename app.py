@@ -339,7 +339,6 @@ def render_home_page() -> None:
     st.markdown(
         """
         <div class="cs-hero-banner">
-            <div class="cs-hero-kicker">Evidence-Traceable Literature Analysis</div>
             <p class="cs-hero-desc">
                 Compare <strong>2–5 research papers</strong>, extract structured claims with exact page numbers,
                 and detect supporting or contradictory findings using local embeddings + Groq LLM reasoning.

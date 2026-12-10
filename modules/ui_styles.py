@@ -147,7 +147,8 @@ code, pre, .cs-mono {
 .cs-nav-brand {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
+    justify-content: center;
+    width: 100%;
     padding: 0.15rem 0.25rem;
 }
 

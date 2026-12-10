@@ -12,18 +12,11 @@ import streamlit as st
 
 
 def render_navbar_brand() -> None:
-    """Render the compact CiteSense logo + name for the top navigation bar."""
+    """Render the centered CiteSense wordmark for the top navigation bar."""
     st.markdown(
         """
         <div class="cs-nav-brand">
-            <svg width="28" height="28" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <rect width="36" height="36" rx="10" fill="#4F46E5"/>
-                <path d="M11 10.5C11 9.67 11.67 9 12.5 9H20L25 14V25.5C25 26.33 24.33 27 23.5 27H12.5C11.67 27 11 26.33 11 25.5V10.5Z" stroke="white" stroke-width="1.8" stroke-linejoin="round"/>
-                <path d="M20 9V14H25" stroke="white" stroke-width="1.8" stroke-linejoin="round"/>
-                <path d="M14.5 18.5H21.5M14.5 22H19" stroke="#C7D2FE" stroke-width="1.8" stroke-linecap="round"/>
-            </svg>
             <span class="cs-nav-brand-name">CiteSense</span>
-            <span class="cs-nav-brand-tag">RAG</span>
         </div>
         """,
         unsafe_allow_html=True,
