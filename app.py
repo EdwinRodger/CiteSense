@@ -497,11 +497,20 @@ def render_claims_page() -> None:
     if run_clicked:
         progress_bar = st.progress(0, text="Starting Groq claim extraction...")
 
-        def on_progress(current: int, total: int, paper_name: str) -> None:
+        def on_progress(
+            current: int,
+            total: int,
+            paper_name: str,
+            paper_current: int,
+            paper_total: int,
+        ) -> None:
             ratio = min(1.0, current / max(1, total))
             progress_bar.progress(
                 ratio,
-                text=f"Analyzing chunk {current}/{total} from '{paper_name}'...",
+                text=(
+                    f"Analyzing '{paper_name}': chunk {paper_current}/{paper_total} "
+                    f"(overall {current}/{total})..."
+                ),
             )
 
         with st.spinner("Extracting research claims via Groq..."):
@@ -509,7 +518,7 @@ def render_claims_page() -> None:
                 chunks=chunks,
                 model=st.session_state.selected_groq_model,
                 max_chunks_per_paper=max_chunks_per_paper,
-                progress_callback=on_progress,
+                detailed_progress_callback=on_progress,
             )
 
         progress_bar.empty()

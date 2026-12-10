@@ -310,6 +310,9 @@ def extract_claims_from_chunks(
     model: Optional[str] = None,
     max_chunks_per_paper: Optional[int] = None,
     progress_callback: Optional[Callable[[int, int, str], None]] = None,
+    detailed_progress_callback: Optional[
+        Callable[[int, int, str, int, int], None]
+    ] = None,
 ) -> Dict:
     """
     Extract claims across a list of text chunks, assigning sequential Claim IDs.
@@ -343,6 +346,13 @@ def extract_claims_from_chunks(
     selected_chunks = _select_chunks_for_extraction(chunks, max_chunks_per_paper)
     total = len(selected_chunks)
 
+    # Precompute total selected chunks per paper for accurate per-paper progress
+    per_paper_totals: Dict[str, int] = {}
+    for ch in selected_chunks:
+        name = ch["paper_name"]
+        per_paper_totals[name] = per_paper_totals.get(name, 0) + 1
+    per_paper_seen: Dict[str, int] = {}
+
     all_claims: List[Dict] = []
     seen_keys = set()
     errors: List[str] = []
@@ -356,8 +366,15 @@ def extract_claims_from_chunks(
         )
 
     for idx, chunk in enumerate(selected_chunks, start=1):
+        paper_name = chunk["paper_name"]
+        per_paper_seen[paper_name] = per_paper_seen.get(paper_name, 0) + 1
+        paper_idx = per_paper_seen[paper_name]
+        paper_total = per_paper_totals[paper_name]
+
         if progress_callback:
-            progress_callback(idx, total, chunk["paper_name"])
+            progress_callback(idx, total, paper_name)
+        if detailed_progress_callback:
+            detailed_progress_callback(idx, total, paper_name, paper_idx, paper_total)
 
         res = extract_claims_from_chunk(
             chunk=chunk,

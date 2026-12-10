@@ -168,10 +168,14 @@ def test_extract_claims_from_chunks_assigns_ids_and_deduplicates():
     ]
 
     progress_calls = []
+    detailed_calls = []
     res = extract_claims_from_chunks(
         chunks,
         client=mock_client,
         progress_callback=lambda cur, tot, name: progress_calls.append((cur, tot, name)),
+        detailed_progress_callback=lambda cur, tot, name, p_cur, p_tot: detailed_calls.append(
+            (cur, tot, name, p_cur, p_tot)
+        ),
     )
 
     assert res["success"] is True
@@ -181,6 +185,10 @@ def test_extract_claims_from_chunks_assigns_ids_and_deduplicates():
     assert res["claims"][1]["claim_id"] == "CLM-002"
     assert res["claims"][1]["page_number"] == 4
     assert progress_calls == [(1, 2, "paper1.pdf"), (2, 2, "paper2.pdf")]
+    assert detailed_calls == [
+        (1, 2, "paper1.pdf", 1, 1),
+        (2, 2, "paper2.pdf", 1, 1),
+    ]
 
 
 def test_extract_claims_from_chunk_handles_not_found_model():
