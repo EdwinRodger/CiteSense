@@ -184,3 +184,60 @@ Phase 3 implements the document ingestion pipeline: reading uploaded PDFs page b
 
 4. **Q: Why do you split text *within* each page rather than merging all pages together before chunking?**  
    **A:** Chunking per page guarantees every chunk belongs to one exact `page_number`, keeping source citations unambiguous.
+
+
+---
+
+## Phase 4: Research Claim Extraction (Groq API)
+
+### Overview
+Phase 4 integrates the **Groq API** (`groq` Python SDK) to extract structured research claims, objectives, experimental findings, numerical results, datasets, evaluation metrics, and experimental conditions from the text chunks created in Phase 3. Every extracted claim strictly inherits its `paper_name`, `page_number`, and `source_text` directly from the PDF chunk metadata.
+
+### Files & What Each One Does
+
+1. **`prompts/extraction_prompt.py`**
+   - **What it does:** Defines `CLAIM_CATEGORIES`, `EXTRACTION_SYSTEM_PROMPT`, and `build_extraction_user_prompt(paper_name, page_number, chunk_text)`.
+   - **Why it is needed:** Separating prompts from Python execution logic makes prompts easy to inspect, explain, and refine without touching API error-handling code.
+   - **Key Rules in Prompt:** Instructs Groq to return ONLY valid JSON (`{"claims": [...]}`), extract only facts explicitly present in the chunk, and return an empty list for boilerplate or bibliography chunks.
+
+2. **`modules/claim_extractor.py`**
+   - **What it does:** Sends chunks to Groq with `response_format={"type": "json_object"}`, validates the returned JSON, handles errors/rate limits, and builds clean claim records.
+   - **Key Functions:**
+     - `get_groq_client()`: Validates that `GROQ_API_KEY` is configured and initializes `Groq`.
+     - `parse_and_validate_claims_json(...)`: Parses JSON safely (even stripping accidental markdown code fences), checks types/keys, normalizes `claim_category`, fills `"Not specified"` for missing optional fields, and attaches deterministic Python metadata (`paper_name`, `page_number`, `source_text`).
+     - `extract_claims_from_chunk(...)`: Calls `client.chat.completions.create(...)` with retry/backoff for `groq.RateLimitError`, plus clear error messages for `AuthenticationError`, `NotFoundError` (unavailable/deprecated models), `APIConnectionError`, and invalid JSON.
+     - `extract_claims_from_chunks(...)`: Iterates across chunks with an optional per-paper chunk cap and progress callback, deduplicates identical claims on the same paper/page, and assigns sequential IDs (`CLM-001`, `CLM-002`, ...).
+
+3. **`config.py` & `.env.example` (Model Availability Update)**
+   - Updated the default `GROQ_MODEL` to `openai/gpt-oss-120b` and added `SUPPORTED_GROQ_MODELS` (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`) after live API testing showed `llama-3.3-70b-versatile` returned `404 model_not_found`.
+
+4. **`app.py` (Phase 4 Integration)**
+   - Added a **Groq Model** selector in the sidebar (auto-falling back safely to `openai/gpt-oss-120b` if `.env` references an unavailable model).
+   - Built the **Extracted Claims** page (`render_claims_page()`) with chunk-scope selection, live progress bar, Paper & Category filters, and expandable **"View Original Source Evidence"** panels showing the exact quote and raw chunk text.
+
+5. **`tests/test_claim_extraction.py`**
+   - Covers missing API keys, JSON schema validation & normalization, malformed JSON handling, rate-limit/auth/404 error handling, deduplication, live Groq API extraction, and Streamlit `AppTest` UI rendering.
+
+---
+
+### Important Concepts & Why Technologies Were Selected
+
+- **Groq JSON Object Mode (`response_format={"type": "json_object"}`)**: Ensures Groq returns syntactically valid JSON across supported models, which our Python validator then checks field-by-field before accepting.
+- **Zero Page-Number Hallucination**: The LLM is never trusted to generate page numbers; `page_number` is copied directly from each input chunk's PyMuPDF metadata.
+- **Configurable Model Selection**: Defining `GROQ_MODEL` in `.env` / `config.py` and the sidebar lets us switch immediately whenever Groq updates or deprecates models.
+
+---
+
+### Likely Viva Questions & Answers (Phase 4)
+
+1. **Q: Why use `response_format={"type": "json_object"}` and also validate the JSON in Python?**  
+   **A:** JSON mode guarantees valid JSON syntax, while Python validation (`parse_and_validate_claims_json`) verifies required fields (`claims`, `claim_text`), normalizes categories, and prevents crashes if the model omits an optional field.
+
+2. **Q: How do you prevent the LLM from hallucinating page numbers or source citations?**  
+   **A:** We pass each single-page chunk along with its PyMuPDF `page_number` and `paper_name`, and attach `paper_name`, `page_number`, and `source_text` deterministically in Python after parsing the LLM response.
+
+3. **Q: What happens if a Groq model becomes unavailable or you hit a rate limit?**  
+   **A:** `NotFoundError` displays a clear message guiding the user to update `GROQ_MODEL` (or select another active model in the sidebar), and `RateLimitError` retries briefly with backoff before stopping cleanly while keeping any claims extracted so far.
+
+4. **Q: Why do you cap or allow choosing how many chunks per paper to analyze?**  
+   **A:** Full research papers can have 50–100+ chunks. Letting users pick a smaller cap (e.g., 5 or 15 chunks) makes demos fast and avoids hitting free-tier token-per-minute limits, while `"All chunks"` remains available for complete analysis.
