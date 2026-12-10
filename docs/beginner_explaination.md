@@ -450,3 +450,46 @@ Phase 8 adds downloadable, evidence-traceable PDF comparison reports using **Rep
 
 3. **Q: How does the PDF report preserve source traceability?**  
    **A:** Every comparison table and extracted claim row explicitly prints the original PDF filename, 1-indexed `Page N`, experimental conditions, and verbatim evidence quote directly from our validated metadata.
+
+
+---
+
+## Phase 9: End-to-End Testing, Evaluation & Improvements
+
+### Overview
+Phase 9 stress-tested CiteSense across combinations of the 5 real machine-learning research papers in `data/pdfs/`, measured contradiction detection quantitatively on a 12-pair manually verified evaluation dataset using Precision, Recall, and F1-score, and resolved real-world edge cases discovered during testing.
+
+### Real-World Improvements Made
+1. **Model-Safe Completion Parameters (`build_completion_kwargs` in `modules/claim_extractor.py`, shared with `modules/contradiction_detector.py`):**
+   - Testing dense academic PDFs revealed that `gpt-oss` reasoning models could hit `max completion tokens reached` (`json_validate_failed`) when reasoning tokens consumed the budget, while `qwen/qwen3.8-27b` enforces a `1,000` output-tokens-per-minute cap.
+   - Added a shared helper `build_completion_kwargs(model)` that sets `reasoning_effort="low"` on `gpt-oss` models with `max_tokens=2048`, and caps `max_tokens=900` for `qwen` models—eliminating truncation/validation errors and reducing daily token consumption.
+2. **Fast-Fail TPD Rate Limit & JSON Retry Handling:**
+   - Added automatic retry on transient `BadRequestError` (`json_validate_failed`).
+   - Added detection for daily token-per-day (`TPD`) limits so the app fails fast with a helpful tip to switch models in the sidebar instead of wasting time on short sleep retries.
+   - Updated default model in `config.py` / `.env.example` to `openai/gpt-oss-20b` for fast, quota-friendly execution.
+3. **Skip `Objective` Claims During Cross-Paper Retrieval (`modules/similarity_search.py` & `app.py`):**
+   - Real-paper testing showed introductory `"We compare algorithms X, Y, Z"` (`Objective`) claims matched against empirical findings, inflating `NEUTRAL` pairs.
+   - Added `exclude_categories` to `find_similar_cross_paper_claims()` and a UI checkbox (**"Focus on findings, results & conclusions (skip 'Objective' claims)"**, checked by default).
+
+### Evaluation Dataset & Quantitative Results
+- **Dataset (`tests/evaluation_dataset.json`):** 12 manually verified cross-paper claim pairs balanced equally across all 4 classes (`3` `SUPPORT`, `3` `CONTRADICTION`, `3` `POTENTIAL_CONFLICT` with differing datasets/tuning/metrics, and `3` `NEUTRAL`).
+- **Evaluation Script (`tests/evaluate_contradiction_detection.py`):** Uses `sklearn.metrics.precision_recall_fscore_support` and `classification_report` against `openai/gpt-oss-20b`.
+- **Observed Results (12/12 evaluated, 91.67% accuracy):**
+  - **Macro Precision:** `0.9375` | **Macro Recall:** `0.9167` | **Macro F1-score:** `0.9143`
+  - `SUPPORT` (3 pairs): Precision `1.00`, Recall `1.00`, F1 `1.00`
+  - `CONTRADICTION` (3 pairs): Precision `1.00`, Recall `1.00`, F1 `1.00`
+  - `POTENTIAL_CONFLICT` (3 pairs): Precision `1.00`, Recall `0.67`, F1 `0.80` (one clean-vs-noisy dataset pair `EVAL-07` was conservatively predicted as `NEUTRAL` rather than overclaiming contradiction)
+  - `NEUTRAL` (3 pairs): Precision `0.75`, Recall `1.00`, F1 `0.86`
+
+---
+
+### Likely Viva Questions & Answers (Phase 9)
+
+1. **Q: How did you evaluate your contradiction detection pipeline quantitatively?**  
+   **A:** We built a 12-pair manually verified dataset (`evaluation_dataset.json`) covering `SUPPORT`, `CONTRADICTION`, `POTENTIAL_CONFLICT` (differing experimental conditions), and `NEUTRAL` pairs, ran the real Groq classifier on all 12 pairs, and computed Precision, Recall, and F1-score using `scikit-learn`.
+
+2. **Q: Why is macro F1 (`0.9143`) more informative than plain accuracy alone?**  
+   **A:** Macro F1 averages the F1-score across all 4 classes equally, ensuring strong performance on `NEUTRAL` or `SUPPORT` cannot hide mistakes on harder classes like `CONTRADICTION` or `POTENTIAL_CONFLICT`.
+
+3. **Q: What real-world bug did testing on actual research PDFs uncover?**  
+   **A:** Dense academic pages caused reasoning models to consume output tokens before completing JSON (`json_validate_failed`), and `Objective` claims matched empirical findings as noisy `NEUTRAL` pairs. Setting `reasoning_effort="low"` and adding the `Objective`-claim filter resolved both.
