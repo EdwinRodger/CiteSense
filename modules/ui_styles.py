@@ -144,12 +144,20 @@ code, pre, .cs-mono {
     color: var(--cs-primary) !important;
 }
 
+.st-key-top_navbar_shell [data-testid="stElementContainer"],
+.st-key-top_navbar_shell [data-testid="stMarkdownContainer"] {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
 .cs-nav-brand {
     display: flex;
     align-items: center;
     justify-content: center;
     width: 100%;
-    padding: 0.15rem 0.25rem;
+    height: 38px;
+    padding: 0;
+    margin: 0;
 }
 
 .cs-nav-brand-name {

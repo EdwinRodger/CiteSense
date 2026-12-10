@@ -278,7 +278,7 @@ def render_top_navbar() -> str:
     paper_count = len(st.session_state.uploaded_papers)
 
     with st.container(key="top_navbar_shell"):
-        cols = st.columns([1.8, 1.0, 0.9, 0.85, 0.9, 1.0, 0.85, 1.45])
+        cols = st.columns([1.15, 0.95, 0.85, 0.85, 0.9, 1.0, 0.85, 1.45])
 
         with cols[0]:
             render_navbar_brand()
@@ -336,17 +336,6 @@ def render_top_navbar() -> str:
 def render_home_page() -> None:
     """Render Section 1: Home / Dashboard."""
     st.header("Home / Dashboard")
-    st.markdown(
-        """
-        <div class="cs-hero-banner">
-            <p class="cs-hero-desc">
-                Compare <strong>2–5 research papers</strong>, extract structured claims with exact page numbers,
-                and detect supporting or contradictory findings using local embeddings + Groq LLM reasoning.
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
 
     papers = st.session_state.uploaded_papers
     pages = st.session_state.extracted_pages
