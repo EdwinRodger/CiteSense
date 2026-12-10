@@ -351,3 +351,53 @@ Phase 6 completes the reasoning stage of the RAG pipeline. Given the semanticall
 
 3. **Q: Should the LLM's `confidence_score` be treated as a true statistical probability?**  
    **A:** No. It is a heuristic self-assessment indicator from the LLM, not a calibrated probability, and is labeled accordingly in the UI.
+
+
+---
+
+## Phase 7: Comparison Dashboard & Persistence
+
+### Overview
+Phase 7 ties the entire pipeline into a cohesive, interactive Streamlit dashboard and adds lightweight local persistence using Python's built-in **`sqlite3`** module so uploaded papers, extracted claims, and comparison results survive browser refreshes.
+
+### Files & What Each One Does
+
+1. **`modules/database.py`**
+   - **What it does:** Manages local SQLite storage in `data/database/citesense.db` using standard `sqlite3` (no ORMs or external database servers).
+   - **Key Functions:**
+     - `init_database()`: Creates `papers`, `claims`, `comparisons`, and `app_meta` tables if they do not exist.
+     - `save_analysis_session(papers, claims, comparisons)`: Atomically saves the current session snapshot in one SQLite transaction and records the UTC save timestamp (`saved_at`).
+     - `load_analysis_session()`: Restores saved papers, claims, and comparisons on app startup.
+     - `clear_analysis_session()`: Clears database records cleanly when the user removes or resets uploaded papers.
+
+2. **`app.py` (Phase 7 Integration)**
+   - **Session Persistence:** Automatically restores the latest SQLite snapshot on fresh startup (`init_session_state()`) and saves updates whenever papers, claims, or comparisons change (`persist_current_session()`).
+   - **Home / Dashboard (`render_home_page()`):** Displays all 7 key metrics (`Uploaded Papers`, `Extracted Claims`, `Claim Comparisons`, `Supporting (Green)`, `Contradictions (Red)`, `Potential Conflicts (Orange)`, `Neutral (Grey)`), workflow progress, highlighted `CONTRADICTION` / `POTENTIAL_CONFLICT` cards, and a **Reset Saved Session** action.
+   - **Reusable Comparison Card (`render_comparison_card()`):** Shows color-coded `st.badge` indicators (`red`, `green`, `orange`, `grey`), side-by-side Claim A & Claim B with paper names, original page numbers, dataset/metric captions, and an expandable **"Explanation & Original Source Evidence"** drawer displaying both papers' raw extracted text.
+   - **Contradiction Analysis (`render_contradiction_page()`):** Added **Filter by Relationship Type** and **Filter by Research Paper** controls.
+   - **Supporting Findings (`render_supporting_findings_page()`):** Dedicated page filtering `SUPPORT` comparisons with a paper filter and full source traceability.
+
+3. **`tests/conftest.py` & `tests/test_database_and_dashboard.py`**
+   - `conftest.py` isolates `config.DATABASE_PATH` to a temporary directory during `pytest` runs so tests never overwrite real user sessions.
+   - `test_database_and_dashboard.py` tests SQLite save/load/clear roundtrips, Dashboard metrics, Relationship/Paper filters, Supporting Findings, and automatic SQLite restore via `AppTest`.
+
+---
+
+### Important Concepts & Why Design Choices Were Selected
+
+- **Built-in `sqlite3` vs External DB**: Python ships with `sqlite3` out of the box—requiring zero extra servers, credentials, or ORM complexity—making persistence easy to demonstrate and explain.
+- **Session Snapshot Model**: Replacing the active session tables atomically inside a `with conn:` transaction prevents partial writes or mismatched papers/claims after edits or removals.
+- **Source Inspection Drawer**: Allowing users to expand original extracted text alongside every comparison directly satisfies source traceability requirements without cluttering the side-by-side layout.
+
+---
+
+### Likely Viva Questions & Answers (Phase 7)
+
+1. **Q: Why did you use SQLite with `sqlite3` instead of PostgreSQL, MongoDB, or SQLAlchemy?**  
+   **A:** A college minor project analyzing 2–5 PDFs does not need a separate database server or heavy ORM. SQLite is serverless, built into Python, stores everything in one portable `.db` file, and uses clean, readable SQL queries.
+
+2. **Q: How does the app preserve user results if the browser tab is refreshed?**  
+   **A:** Every time papers are uploaded, claims are extracted, or comparisons are classified, `persist_current_session()` writes a snapshot to `citesense.db`. On a fresh browser load, `init_session_state()` calls `load_analysis_session()` to restore the session automatically.
+
+3. **Q: How do you prevent automated tests from corrupting the user's real SQLite database?**  
+   **A:** An `autouse` fixture in `tests/conftest.py` redirects `config.DATABASE_PATH` to pytest's temporary folder (`tmp_path`) for every test run.
