@@ -1,9 +1,9 @@
 """
 app.py — Main Streamlit application for CiteSense.
 
-Phase 2 & 3 implement the 6-section navigation shell, multi-PDF upload with
-validation/deduplication, and PyMuPDF page-by-page text extraction + chunking
-with strict 1-indexed page number preservation.
+Phases 2–4 implement the 6-section navigation shell, multi-PDF upload with
+validation/deduplication, PyMuPDF page-by-page text extraction + chunking,
+and Groq-powered structured research claim extraction with source traceability.
 """
 
 import hashlib
@@ -13,8 +13,10 @@ from typing import Dict, List, Optional, Tuple
 import streamlit as st
 
 import config
+from modules.claim_extractor import extract_claims_from_chunks
 from modules.pdf_processor import extract_text_from_pdf
 from modules.text_chunker import chunk_extracted_pages
+from prompts.extraction_prompt import CLAIM_CATEGORIES
 
 
 # ---------------------------------------------------------------------------
@@ -138,13 +140,15 @@ def format_file_size(num_bytes: int) -> str:
 # Session State Helpers
 # ---------------------------------------------------------------------------
 def sync_extracted_data() -> None:
-    """Rebuild flat page and chunk lists from the active uploaded papers."""
+    """Rebuild flat page/chunk lists and clear stale claims when papers change."""
     all_pages: List[Dict] = []
     for paper in st.session_state.uploaded_papers:
         all_pages.extend(paper.get("pages", []))
 
     st.session_state.extracted_pages = all_pages
     st.session_state.text_chunks = chunk_extracted_pages(all_pages)
+    st.session_state.extracted_claims = []
+    st.session_state.comparisons = []
 
 
 def init_session_state() -> None:
@@ -163,15 +167,23 @@ def init_session_state() -> None:
         st.session_state.text_chunks = []
     if "extracted_claims" not in st.session_state:
         st.session_state.extracted_claims = []
+    if "claim_feedback" not in st.session_state:
+        st.session_state.claim_feedback = []
     if "comparisons" not in st.session_state:
         st.session_state.comparisons = []
+    if "selected_groq_model" not in st.session_state:
+        st.session_state.selected_groq_model = (
+            config.GROQ_MODEL
+            if config.GROQ_MODEL in config.SUPPORTED_GROQ_MODELS
+            else config.DEFAULT_GROQ_MODEL
+        )
 
 
 # ---------------------------------------------------------------------------
 # Page Renderers
 # ---------------------------------------------------------------------------
 def render_sidebar() -> str:
-    """Render the sidebar navigation and project status summary."""
+    """Render the sidebar navigation, model selector, and project status summary."""
     with st.sidebar:
         st.title("CiteSense")
         st.caption("Research Paper Contradiction Detector (RAG + NLP)")
@@ -187,12 +199,27 @@ def render_sidebar() -> str:
         paper_count = len(st.session_state.uploaded_papers)
         st.metric("Uploaded Papers", f"{paper_count} / {config.MAX_PAPERS}")
         st.caption(
-            f"Extracted pages: {len(st.session_state.extracted_pages)} | "
-            f"Chunks: {len(st.session_state.text_chunks)}"
+            f"Pages: {len(st.session_state.extracted_pages)} | "
+            f"Chunks: {len(st.session_state.text_chunks)} | "
+            f"Claims: {len(st.session_state.extracted_claims)}"
+        )
+
+        model_options = list(config.SUPPORTED_GROQ_MODELS)
+        if config.GROQ_MODEL not in model_options:
+            st.caption(
+                f"Note: `.env` `GROQ_MODEL` (`{config.GROQ_MODEL}`) is not in the active "
+                f"preset list; defaulted to `{config.DEFAULT_GROQ_MODEL}`."
+            )
+
+        st.selectbox(
+            "Groq Model",
+            options=model_options,
+            key="selected_groq_model",
+            help="Choose an active Groq model for claim extraction and comparison.",
         )
 
         if config.is_groq_configured():
-            st.success(f"Groq API configured (`{config.GROQ_MODEL}`)")
+            st.success(f"Groq API configured (`{st.session_state.selected_groq_model}`)")
         else:
             st.warning("Groq API key not set in `.env` yet.")
 
@@ -231,10 +258,15 @@ def render_home_page() -> None:
             f"Step 1: Go to **Upload Research Papers** and upload at least "
             f"{config.MIN_PAPERS} PDF papers (up to {config.MAX_PAPERS}) to get started."
         )
+    elif not claims:
+        st.info(
+            f"Step 2: {len(papers)} research papers are extracted ({len(chunks)} chunks). "
+            "Go to **Extracted Claims** to extract structured claims via Groq."
+        )
     else:
         st.success(
-            f"{len(papers)} research papers uploaded ({len(pages)} pages extracted into "
-            f"{len(chunks)} text chunks). Claim extraction via Groq will be connected in Phase 4."
+            f"{len(claims)} claims extracted across {len(papers)} papers. "
+            "Cross-paper retrieval and contradiction detection will be connected in Phases 5–6."
         )
 
     with st.expander("System Configuration Overview", expanded=False):
@@ -243,7 +275,7 @@ def render_home_page() -> None:
         st.write(f"- **Chunk Size / Overlap:** {config.CHUNK_SIZE} / {config.CHUNK_OVERLAP} chars")
         st.write(f"- **Embedding Model:** `{config.EMBEDDING_MODEL}`")
         st.write(f"- **Similarity Threshold:** `{config.SIMILARITY_THRESHOLD}`")
-        st.write(f"- **Groq Model:** `{config.GROQ_MODEL}`")
+        st.write(f"- **Active Groq Model:** `{st.session_state.selected_groq_model}`")
 
 
 def render_upload_page() -> None:
@@ -356,7 +388,7 @@ def render_upload_page() -> None:
     else:
         st.success(
             f"{len(papers)} papers uploaded ({len(st.session_state.extracted_pages)} pages, "
-            f"{len(st.session_state.text_chunks)} chunks). Ready for claim extraction."
+            f"{len(st.session_state.text_chunks)} chunks). Go to **Extracted Claims** to analyze."
         )
 
     for idx, paper in enumerate(papers):
@@ -408,6 +440,146 @@ def render_upload_page() -> None:
                 st.text(chunk["text"][:400] + ("..." if len(chunk["text"]) > 400 else ""))
 
 
+def render_claims_page() -> None:
+    """Render Section 3: Extracted Claims using Groq API."""
+    st.header("Extracted Claims")
+    st.write(
+        "Extract structured research claims, objectives, experimental findings, "
+        "datasets, metrics, and conditions from uploaded papers using the Groq API. "
+        "Every claim preserves its exact source paper name and original page number."
+    )
+
+    papers = st.session_state.uploaded_papers
+    chunks = st.session_state.text_chunks
+
+    if not papers or not chunks:
+        st.info("No extracted paper text available yet. Upload PDFs in **Upload Research Papers** first.")
+        return
+
+    if not config.is_groq_configured():
+        st.error(
+            "Groq API key is missing. Add `GROQ_API_KEY` to your `.env` file and restart the app."
+        )
+        return
+
+    for level, msg in st.session_state.claim_feedback:
+        if level == "success":
+            st.success(msg)
+        elif level == "warning":
+            st.warning(msg)
+        else:
+            st.error(msg)
+    st.session_state.claim_feedback = []
+
+    col_scope, col_btn = st.columns([2, 1])
+    chunk_limit_choice = col_scope.selectbox(
+        "Chunks per paper to analyze",
+        options=["First 5 chunks (quick test)", "First 15 chunks", "All chunks"],
+        index=1,
+        key="claim_chunk_scope",
+        help="Use a smaller cap for fast demos or 'All chunks' for full paper coverage.",
+    )
+    cap_map = {
+        "First 5 chunks (quick test)": 5,
+        "First 15 chunks": 15,
+        "All chunks": None,
+    }
+    max_chunks_per_paper = cap_map[chunk_limit_choice]
+
+    col_btn.write("")
+    col_btn.write("")
+    run_clicked = col_btn.button(
+        "Extract Research Claims",
+        type="primary",
+        key="extract_claims_btn",
+    )
+
+    if run_clicked:
+        progress_bar = st.progress(0, text="Starting Groq claim extraction...")
+
+        def on_progress(current: int, total: int, paper_name: str) -> None:
+            ratio = min(1.0, current / max(1, total))
+            progress_bar.progress(
+                ratio,
+                text=f"Analyzing chunk {current}/{total} from '{paper_name}'...",
+            )
+
+        with st.spinner("Extracting research claims via Groq..."):
+            result = extract_claims_from_chunks(
+                chunks=chunks,
+                model=st.session_state.selected_groq_model,
+                max_chunks_per_paper=max_chunks_per_paper,
+                progress_callback=on_progress,
+            )
+
+        progress_bar.empty()
+        st.session_state.extracted_claims = result["claims"]
+        st.session_state.comparisons = []
+
+        feedback: List[Tuple[str, str]] = []
+        for warn in result["warnings"]:
+            feedback.append(("warning", warn))
+        for err in result["errors"]:
+            feedback.append(("error", err))
+
+        if result["claims"]:
+            feedback.append(
+                (
+                    "success",
+                    f"Extracted {len(result['claims'])} claim(s) across "
+                    f"{result['processed_chunks']} chunk(s).",
+                )
+            )
+        elif not result["errors"]:
+            feedback.append(("warning", "No research claims were found in the analyzed chunks."))
+
+        st.session_state.claim_feedback = feedback
+        st.rerun()
+
+    claims = st.session_state.extracted_claims
+    if not claims:
+        st.info("Click **Extract Research Claims** above to analyze your uploaded papers.")
+        return
+
+    st.divider()
+    st.subheader(f"Extracted Claims ({len(claims)})")
+
+    paper_options = ["All Papers"] + sorted({c["paper_name"] for c in claims})
+    category_options = ["All Categories"] + CLAIM_CATEGORIES
+
+    f_col1, f_col2 = st.columns(2)
+    selected_paper = f_col1.selectbox("Filter by Paper", options=paper_options, key="claims_paper_filter")
+    selected_category = f_col2.selectbox(
+        "Filter by Category",
+        options=category_options,
+        key="claims_category_filter",
+    )
+
+    filtered_claims = [
+        c
+        for c in claims
+        if (selected_paper == "All Papers" or c["paper_name"] == selected_paper)
+        and (selected_category == "All Categories" or c["claim_category"] == selected_category)
+    ]
+
+    st.caption(f"Showing {len(filtered_claims)} of {len(claims)} extracted claim(s).")
+
+    for claim in filtered_claims:
+        with st.container(border=True):
+            st.markdown(
+                f"**{claim['claim_id']}** | `{claim['claim_category']}` | "
+                f"Source: **{claim['paper_name']}** (Page **{claim['page_number']}**)"
+            )
+            st.write(claim["claim_text"])
+            meta1, meta2, meta3 = st.columns(3)
+            meta1.caption(f"**Dataset:** {claim['dataset']}")
+            meta2.caption(f"**Metric:** {claim['evaluation_metric']}")
+            meta3.caption(f"**Conditions:** {claim['experimental_conditions']}")
+            with st.expander("View Original Source Evidence"):
+                st.markdown(f"**Evidence Quote:** {claim['evidence_quote']}")
+                st.text(claim["source_text"])
+
+
 def render_placeholder_section(title: str, description: str, phase_hint: str) -> None:
     """Render clean placeholder views for sections populated in later phases."""
     st.header(title)
@@ -435,11 +607,7 @@ def main() -> None:
     elif selected_page == "Upload Research Papers":
         render_upload_page()
     elif selected_page == "Extracted Claims":
-        render_placeholder_section(
-            "Extracted Claims",
-            "View research claims, experimental findings, datasets, metrics, and source page numbers extracted from your uploaded PDFs.",
-            "This section will become active once Groq claim extraction (Phase 4) is implemented.",
-        )
+        render_claims_page()
     elif selected_page == "Contradiction Analysis":
         render_placeholder_section(
             "Contradiction Analysis",

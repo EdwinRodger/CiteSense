@@ -35,8 +35,15 @@ def ensure_directories() -> None:
 # ---------------------------------------------------------------------------
 # Groq API Settings
 # ---------------------------------------------------------------------------
+DEFAULT_GROQ_MODEL: str = "openai/gpt-oss-120b"
+SUPPORTED_GROQ_MODELS = [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+]
+
 GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "").strip()
-GROQ_MODEL: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+GROQ_MODEL: str = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
 GROQ_TEMPERATURE: float = 0.1  # Low temperature for consistent, factual JSON output
 GROQ_MAX_TOKENS: int = 2048
 
