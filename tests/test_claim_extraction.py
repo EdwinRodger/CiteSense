@@ -268,7 +268,7 @@ def test_app_extracted_claims_view_renders_claims():
         at.session_state["text_chunks"] = [
             {"chunk_id": "c1", "paper_name": "paper_a.pdf", "page_number": 3, "text": "Sample text" * 10}
         ]
-        at.sidebar.radio(key="nav_section").set_value("Extracted Claims").run()
+        at.button(key="top_nav_2").click().run()
 
         extract_btn = [b for b in at.button if b.label == "Extract Research Claims"][0]
         extract_btn.click().run()

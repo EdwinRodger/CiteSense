@@ -188,13 +188,13 @@ def test_app_dashboard_filters_and_sqlite_reload(isolate_test_database: Path):
     assert metric_labels["Neutral (Grey)"] == "0"
 
     # Navigate to Contradiction Analysis and filter by Relationship Type
-    at.sidebar.radio(key="nav_section").set_value("Contradiction Analysis").run()
+    at.button(key="top_nav_3").click().run()
     assert not at.exception
     at.selectbox(key="comparison_rel_filter").set_value("CONTRADICTION").run()
     assert not at.exception
     assert any("Showing 1 of 2" in c.value for c in at.caption)
 
     # Navigate to Supporting Findings and filter by paper
-    at.sidebar.radio(key="nav_section").set_value("Supporting Findings").run()
+    at.button(key="top_nav_4").click().run()
     assert not at.exception
     assert any(m.label == "Supporting Relationships Found" and m.value == "1" for m in at.metric)
