@@ -63,18 +63,125 @@ code, pre, .cs-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace !important;
 }
 
-/* Main container spacing & clean dark header */
-[data-testid="stHeader"] {
-    background: rgba(11, 17, 32, 0.85);
-    backdrop-filter: blur(8px);
-    border-bottom: 1px solid rgba(51, 65, 85, 0.45);
+/* Hide Streamlit default sidebar and top header chrome for a webpage layout */
+[data-testid="stSidebar"],
+[data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarCollapsedControl"],
+[data-testid="stHeader"],
+[data-testid="stToolbar"] {
+    display: none !important;
 }
 
 .main .block-container,
 [data-testid="stMainBlockContainer"] {
-    padding-top: 2rem;
+    padding-top: 1rem !important;
     padding-bottom: 3.5rem;
-    max-width: 1220px;
+    max-width: 1200px;
+}
+
+/* Sticky webpage-style top navbar */
+.st-key-top_navbar_shell {
+    background: rgba(17, 24, 39, 0.92);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--cs-border-strong);
+    border-radius: 14px;
+    padding: 0.5rem 0.85rem;
+    margin-bottom: 1.35rem;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+}
+
+.st-key-top_navbar_shell [data-testid="stHorizontalBlock"] {
+    align-items: center !important;
+    gap: 0.35rem !important;
+}
+
+/* Nav link buttons inside top navbar */
+.st-key-top_navbar_shell .stButton > button[kind="secondary"] {
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    border-radius: 9px !important;
+    color: var(--cs-text-muted) !important;
+    font-size: 0.84rem !important;
+    font-weight: 500 !important;
+    padding: 0.42rem 0.6rem !important;
+    box-shadow: none !important;
+    white-space: nowrap !important;
+}
+
+.st-key-top_navbar_shell .stButton > button[kind="secondary"]:hover {
+    background: var(--cs-surface-subtle) !important;
+    color: var(--cs-text) !important;
+    border-color: transparent !important;
+}
+
+.st-key-top_navbar_shell .stButton > button[kind="primary"] {
+    background: var(--cs-primary-soft) !important;
+    border: 1px solid var(--cs-primary-border) !important;
+    border-radius: 9px !important;
+    color: var(--cs-primary) !important;
+    font-size: 0.84rem !important;
+    font-weight: 600 !important;
+    padding: 0.42rem 0.6rem !important;
+    box-shadow: none !important;
+    transform: none !important;
+    white-space: nowrap !important;
+}
+
+/* Settings popover button in top navbar */
+.st-key-top_navbar_shell [data-testid="stPopover"] > button {
+    background: var(--cs-surface-elevated) !important;
+    border: 1px solid var(--cs-border-strong) !important;
+    border-radius: 9px !important;
+    color: var(--cs-text) !important;
+    font-size: 0.82rem !important;
+    font-weight: 600 !important;
+    padding: 0.4rem 0.7rem !important;
+    white-space: nowrap !important;
+}
+
+.st-key-top_navbar_shell [data-testid="stPopover"] > button:hover {
+    border-color: var(--cs-primary-border) !important;
+    color: var(--cs-primary) !important;
+}
+
+.cs-nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.15rem 0.25rem;
+}
+
+.cs-nav-brand-name {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 1.08rem;
+    font-weight: 800;
+    color: var(--cs-text);
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+}
+
+.cs-nav-brand-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: var(--cs-primary);
+    background: var(--cs-primary-soft);
+    border: 1px solid var(--cs-primary-border);
+    border-radius: 5px;
+    padding: 0.08rem 0.35rem;
+}
+
+.cs-footer {
+    margin-top: 2.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--cs-border-strong);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 0.78rem;
+    color: var(--cs-text-light);
 }
 
 /* Page header styling */
