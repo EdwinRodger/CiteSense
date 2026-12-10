@@ -493,3 +493,28 @@ Phase 9 stress-tested CiteSense across combinations of the 5 real machine-learni
 
 3. **Q: What real-world bug did testing on actual research PDFs uncover?**  
    **A:** Dense academic pages caused reasoning models to consume output tokens before completing JSON (`json_validate_failed`), and `Objective` claims matched empirical findings as noisy `NEUTRAL` pairs. Setting `reasoning_effort="low"` and adding the `Objective`-claim filter resolved both.
+
+
+---
+
+## Phase 10: Complete System Architecture & Final Viva Master Guide
+
+### End-to-End Module Connection Map
+1. **`config.py` + `.env`**: Supplies paths, chunking parameters, embedding model (`all-MiniLM-L6-v2`), similarity threshold (`0.55`), and Groq credentials/models to every module.
+2. **`app.py` (Upload)** → calls `modules/pdf_processor.py` (`extract_text_from_pdf`) → returns 1-indexed page records → calls `modules/text_chunker.py` (`chunk_extracted_pages`) → stores chunks with `paper_name` and `page_number`.
+3. **`app.py` (Extracted Claims)** → calls `modules/claim_extractor.py` + `prompts/extraction_prompt.py` → sends chunks to Groq JSON mode → validates JSON & attaches deterministic source metadata (`claim_id`, `paper_name`, `page_number`, `source_text`).
+4. **`app.py` (Contradiction Analysis - Step 1)** → calls `modules/embedding_generator.py` (`all-MiniLM-L6-v2` → `(N, 384)` NumPy array) → calls `modules/similarity_search.py` (`cosine_similarity`, excludes same-paper pairs and optional `Objective` claims, deduplicates pairs).
+5. **`app.py` (Contradiction Analysis - Step 2)** → calls `modules/contradiction_detector.py` + `prompts/comparison_prompt.py` → classifies each pair into `SUPPORT`, `CONTRADICTION`, `POTENTIAL_CONFLICT`, or `NEUTRAL` with explanations and experimental-condition checks.
+6. **`modules/database.py`**: Persists active papers, claims, and comparisons in `data/database/citesense.db` (`sqlite3`) across browser reloads.
+7. **`modules/report_generator.py`**: Builds a formatted, XML-escaped, Unicode-normalized ReportLab PDF report downloadable from the **Research Comparison Report** page.
+
+### Top Viva Summary Questions (Full Project)
+
+1. **Q: Walk me through your entire RAG pipeline in 30 seconds.**  
+   **A:** We extract 1-indexed page text from 2–5 PDFs using PyMuPDF, split pages into overlapping chunks, extract structured JSON claims with Groq, embed those claims locally using `all-MiniLM-L6-v2` into NumPy arrays, retrieve top-k semantically similar claims from *different* papers using `cosine_similarity`, and pass those retrieved evidence pairs + experimental conditions to Groq to classify `SUPPORT`, `CONTRADICTION`, `POTENTIAL_CONFLICT`, or `NEUTRAL` with traceable page numbers and an exportable ReportLab PDF report.
+
+2. **Q: Why is this genuine RAG and not just "pasting PDFs into ChatGPT/Groq"?**  
+   **A:** Instead of dumping raw PDF text into one giant prompt, we index extracted claims as vector embeddings, compute mathematical cosine similarity (`sklearn`) to retrieve only relevant cross-paper evidence above a threshold, and ground the LLM comparison strictly on retrieved claim pairs and their source metadata.
+
+3. **Q: What are the main limitations of CiteSense and how would you extend it?**  
+   **A:** Currently OCR is not supported for scanned PDFs, tables/charts aren't parsed as structured objects, and large batch runs are bounded by free-tier LLM token quotas. Future upgrades include OCR integration, table-aware parsing, and a local NLI pre-filter.
