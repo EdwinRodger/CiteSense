@@ -314,7 +314,7 @@ def test_app_contradiction_analysis_classifies_pairs():
         at.run()
         at.session_state["extracted_claims"] = [pair["claim_a"], pair["claim_b"]]
         at.session_state["candidate_pairs"] = [pair]
-        at.sidebar.radio(key="nav_section").set_value("Contradiction Analysis").run()
+        at.button(key="top_nav_3").click().run()
 
         analyze_btn = [b for b in at.button if b.label == "Analyze Pairs with Groq"][0]
         analyze_btn.click().run()
