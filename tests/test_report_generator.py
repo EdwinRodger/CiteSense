@@ -190,7 +190,7 @@ def test_app_report_page_generates_downloadable_pdf(isolate_test_database: Path)
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     at = AppTest.from_file(app_path, default_timeout=15)
     at.run()
-    at.sidebar.radio(key="nav_section").set_value("Research Comparison Report").run()
+    at.button(key="top_nav_5").click().run()
 
     gen_btn = [b for b in at.button if b.label == "Generate PDF Comparison Report"][0]
     gen_btn.click().run()

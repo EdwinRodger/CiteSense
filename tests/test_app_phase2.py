@@ -108,8 +108,8 @@ def test_app_navigation_across_all_sections():
     assert not at.exception
     assert at.header[0].value == "Home / Dashboard"
 
-    for section in app.NAV_SECTIONS:
-        at.sidebar.radio(key="nav_section").set_value(section).run()
+    for idx, section in enumerate(app.NAV_SECTIONS):
+        at.button(key=f"top_nav_{idx}").click().run()
         assert not at.exception
         assert at.header[0].value == section
 
@@ -126,7 +126,7 @@ def test_app_upload_and_remove_flow(tmp_path: Path):
     with patch("config.UPLOAD_DIR", tmp_path):
         at = AppTest.from_file(APP_PATH, default_timeout=10)
         at.run()
-        at.sidebar.radio(key="nav_section").set_value("Upload Research Papers").run()
+        at.button(key="top_nav_1").click().run()
 
         with patch(
             "streamlit.file_uploader",
@@ -161,7 +161,7 @@ def test_clear_all_resets_uploader_key_after_duplicate(tmp_path: Path):
     with patch("config.UPLOAD_DIR", tmp_path):
         at = AppTest.from_file(APP_PATH, default_timeout=10)
         at.run()
-        at.sidebar.radio(key="nav_section").set_value("Upload Research Papers").run()
+        at.button(key="top_nav_1").click().run()
 
         with patch(
             "streamlit.file_uploader",
@@ -194,7 +194,7 @@ def test_app_rejects_scanned_pdf_and_extracts_valid_pages(tmp_path: Path):
     with patch("config.UPLOAD_DIR", tmp_path):
         at = AppTest.from_file(APP_PATH, default_timeout=10)
         at.run()
-        at.sidebar.radio(key="nav_section").set_value("Upload Research Papers").run()
+        at.button(key="top_nav_1").click().run()
 
         # Upload scanned PDF first -> rejected cleanly
         with patch(

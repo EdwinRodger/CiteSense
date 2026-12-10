@@ -192,7 +192,7 @@ def test_app_contradiction_page_retrieves_cross_paper_pairs():
         _make_claim("CLM-001", "paper_a.pdf", 2, "Random Forest achieves 95% accuracy on UCI datasets."),
         _make_claim("CLM-002", "paper_b.pdf", 4, "SVM outperforms Random Forest on small UCI datasets."),
     ]
-    at.sidebar.radio(key="nav_section").set_value("Contradiction Analysis").run()
+    at.button(key="top_nav_3").click().run()
 
     retrieve_btn = [b for b in at.button if b.label == "Find Similar Cross-Paper Claims"][0]
     retrieve_btn.click().run()
