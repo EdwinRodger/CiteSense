@@ -9,6 +9,7 @@ and lightweight SQLite persistence.
 """
 
 import hashlib
+from html import escape
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -407,10 +408,10 @@ def render_home_page() -> None:
 def render_upload_page() -> None:
     """Render Section 2: Upload Research Papers."""
     st.header("Upload Research Papers")
-    st.write(
-        f"Upload **{config.MIN_PAPERS} to {config.MAX_PAPERS} research papers** in PDF format "
-        f"(maximum {config.MAX_FILE_SIZE_MB} MB per file). Text is extracted page by page using "
-        "PyMuPDF while preserving exact source page numbers."
+    render_page_subtitle(
+        f"Upload {config.MIN_PAPERS} to {config.MAX_PAPERS} PDF research papers "
+        f"(max {config.MAX_FILE_SIZE_MB} MB each). Text is extracted page by page via PyMuPDF "
+        "while preserving exact source page numbers."
     )
 
     for level, msg in st.session_state.upload_feedback:
@@ -515,20 +516,34 @@ def render_upload_page() -> None:
         )
 
     for idx, paper in enumerate(papers):
-        col_name, col_size, col_status, col_action = st.columns([4, 1.5, 2.5, 1.2])
-        col_name.write(f"**{idx + 1}. {paper['filename']}**")
-        col_size.write(format_file_size(paper["size_bytes"]))
-        col_status.write(f"Status: `{paper['status']}`")
-
-        if col_action.button("Remove", key=f"remove_paper_{idx}_{paper['file_hash'][:8]}"):
-            removed = st.session_state.uploaded_papers.pop(idx)
-            remove_saved_pdf(removed)
-            sync_extracted_data(persist=True)
-            st.session_state.uploader_key += 1
-            st.session_state.upload_feedback = [
-                ("warning", f"Removed '{removed['filename']}'.")
-            ]
-            st.rerun()
+        with st.container(border=True):
+            col_info, col_action = st.columns([5.5, 1.1])
+            with col_info:
+                st.markdown(
+                    f"""
+                    <div class="cs-paper-row">
+                        <div>
+                            <div class="cs-paper-name">{idx + 1}. {escape(str(paper['filename']))}</div>
+                            <div class="cs-paper-meta">
+                                <span class="cs-chip">{escape(format_file_size(paper['size_bytes']))}</span>
+                                <span class="cs-badge cs-badge-SUPPORT">{escape(str(paper['status']))}</span>
+                            </div>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            with col_action:
+                st.write("")
+                if st.button("Remove", key=f"remove_paper_{idx}_{paper['file_hash'][:8]}"):
+                    removed = st.session_state.uploaded_papers.pop(idx)
+                    remove_saved_pdf(removed)
+                    sync_extracted_data(persist=True)
+                    st.session_state.uploader_key += 1
+                    st.session_state.upload_feedback = [
+                        ("warning", f"Removed '{removed['filename']}'.")
+                    ]
+                    st.rerun()
 
     st.write("")
     if st.button("Clear All Uploaded Papers", type="secondary"):
@@ -566,10 +581,9 @@ def render_upload_page() -> None:
 def render_claims_page() -> None:
     """Render Section 3: Extracted Claims using Groq API."""
     st.header("Extracted Claims")
-    st.write(
-        "Extract structured research claims, objectives, experimental findings, "
-        "datasets, metrics, and conditions from uploaded papers using the Groq API. "
-        "Every claim preserves its exact source paper name and original page number."
+    render_page_subtitle(
+        "Extract structured research claims, objectives, experimental findings, datasets, "
+        "metrics, and conditions via Groq. Every claim preserves its exact paper name and page number."
     )
 
     papers = st.session_state.uploaded_papers
@@ -594,28 +608,30 @@ def render_claims_page() -> None:
             st.error(msg)
     st.session_state.claim_feedback = []
 
-    col_scope, col_btn = st.columns([2, 1])
-    chunk_limit_choice = col_scope.selectbox(
-        "Chunks per paper to analyze",
-        options=["First 5 chunks (quick test)", "First 15 chunks", "All chunks"],
-        index=1,
-        key="claim_chunk_scope",
-        help="Use a smaller cap for fast demos or 'All chunks' for full paper coverage.",
-    )
-    cap_map = {
-        "First 5 chunks (quick test)": 5,
-        "First 15 chunks": 15,
-        "All chunks": None,
-    }
-    max_chunks_per_paper = cap_map[chunk_limit_choice]
+    with st.container(border=True):
+        col_scope, col_btn = st.columns([2.2, 1])
+        chunk_limit_choice = col_scope.selectbox(
+            "Chunks per paper to analyze",
+            options=["First 5 chunks (quick test)", "First 15 chunks", "All chunks"],
+            index=1,
+            key="claim_chunk_scope",
+            help="Use a smaller cap for fast demos or 'All chunks' for full paper coverage.",
+        )
+        cap_map = {
+            "First 5 chunks (quick test)": 5,
+            "First 15 chunks": 15,
+            "All chunks": None,
+        }
+        max_chunks_per_paper = cap_map[chunk_limit_choice]
 
-    col_btn.write("")
-    col_btn.write("")
-    run_clicked = col_btn.button(
-        "Extract Research Claims",
-        type="primary",
-        key="extract_claims_btn",
-    )
+        col_btn.write("")
+        col_btn.write("")
+        run_clicked = col_btn.button(
+            "Extract Research Claims",
+            type="primary",
+            key="extract_claims_btn",
+            use_container_width=True,
+        )
 
     if run_clicked:
         progress_bar = st.progress(0, text="Starting Groq claim extraction...")
@@ -701,19 +717,7 @@ def render_claims_page() -> None:
     st.caption(f"Showing {len(filtered_claims)} of {len(claims)} extracted claim(s).")
 
     for claim in filtered_claims:
-        with st.container(border=True):
-            st.markdown(
-                f"**{claim['claim_id']}** | `{claim['claim_category']}` | "
-                f"Source: **{claim['paper_name']}** (Page **{claim['page_number']}**)"
-            )
-            st.write(claim["claim_text"])
-            meta1, meta2, meta3 = st.columns(3)
-            meta1.caption(f"**Dataset:** {claim['dataset']}")
-            meta2.caption(f"**Metric:** {claim['evaluation_metric']}")
-            meta3.caption(f"**Conditions:** {claim['experimental_conditions']}")
-            with st.expander("View Original Source Evidence"):
-                st.markdown(f"**Evidence Quote:** {claim['evidence_quote']}")
-                st.text(claim["source_text"])
+        render_claim_card_styled(claim)
 
 
 def render_contradiction_page() -> None:
