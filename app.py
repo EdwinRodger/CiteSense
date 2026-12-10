@@ -31,6 +31,17 @@ from modules.report_generator import (
 )
 from modules.similarity_search import find_similar_cross_paper_claims
 from modules.text_chunker import chunk_extracted_pages
+from modules.ui_components import (
+    render_brand_header,
+    render_breakdown_bar,
+    render_claim_card_styled,
+    render_comparison_card_styled,
+    render_groq_status_pill,
+    render_page_subtitle,
+    render_sidebar_status,
+    render_workflow_stepper,
+)
+from modules.ui_styles import inject_custom_css
 from prompts.comparison_prompt import VALID_CLASSIFICATIONS
 from prompts.extraction_prompt import CLAIM_CATEGORIES
 
@@ -242,59 +253,7 @@ def init_session_state() -> None:
 # ---------------------------------------------------------------------------
 def render_comparison_card(comp: Dict, expand_details: bool = False) -> None:
     """Render a color-coded side-by-side comparison card with source traceability."""
-    label = comp["classification"]
-    badge_color = CLASSIFICATION_COLORS.get(label, "grey")
-
-    with st.container(border=True):
-        h_col1, h_col2 = st.columns([3, 1.5])
-        h_col1.markdown(
-            f"**{comp['comparison_id']}** ({comp['pair_id']}) | "
-            f"Similarity: `{comp['similarity_score']:.4f}`"
-        )
-        with h_col2:
-            st.badge(label, color=badge_color)
-
-        c1, c2 = st.columns(2)
-        with c1:
-            st.markdown(
-                f"**{comp['paper_a']}** (Page **{comp['page_a']}** | `{comp['claim_a_id']}`)"
-            )
-            st.write(comp["claim_a"]["claim_text"])
-            st.caption(
-                f"Dataset: {comp['claim_a'].get('dataset', 'Not specified')} | "
-                f"Metric: {comp['claim_a'].get('evaluation_metric', 'Not specified')}"
-            )
-        with c2:
-            st.markdown(
-                f"**{comp['paper_b']}** (Page **{comp['page_b']}** | `{comp['claim_b_id']}`)"
-            )
-            st.write(comp["claim_b"]["claim_text"])
-            st.caption(
-                f"Dataset: {comp['claim_b'].get('dataset', 'Not specified')} | "
-                f"Metric: {comp['claim_b'].get('evaluation_metric', 'Not specified')}"
-            )
-
-        with st.expander("Explanation & Original Source Evidence", expanded=expand_details):
-            st.markdown(f"**Explanation:** {comp['explanation']}")
-            st.markdown(
-                f"**Experimental Conditions Compared:** {comp['relevant_experimental_conditions']}"
-            )
-            st.caption(
-                f"**Model Confidence Indicator:** {comp['confidence_score']:.2f} "
-                "(heuristic score, not a calibrated probability)"
-            )
-            st.divider()
-            src_a, src_b = st.columns(2)
-            with src_a:
-                st.markdown(
-                    f"**Source A — {comp['paper_a']} (Page {comp['page_a']})**"
-                )
-                st.text(comp["claim_a"].get("source_text", comp["claim_a"]["claim_text"]))
-            with src_b:
-                st.markdown(
-                    f"**Source B — {comp['paper_b']} (Page {comp['page_b']})**"
-                )
-                st.text(comp["claim_b"].get("source_text", comp["claim_b"]["claim_text"]))
+    render_comparison_card_styled(comp, expand_details=expand_details)
 
 
 # ---------------------------------------------------------------------------
@@ -303,28 +262,25 @@ def render_comparison_card(comp: Dict, expand_details: bool = False) -> None:
 def render_sidebar() -> str:
     """Render the sidebar navigation, model selector, and project status summary."""
     with st.sidebar:
-        st.title("CiteSense")
-        st.caption("Research Paper Contradiction Detector (RAG + NLP)")
-        st.divider()
+        render_brand_header()
 
         selected_page = st.radio(
             "Navigation",
             options=NAV_SECTIONS,
             key="nav_section",
+            label_visibility="collapsed",
         )
 
-        st.divider()
-        paper_count = len(st.session_state.uploaded_papers)
-        st.metric("Uploaded Papers", f"{paper_count} / {config.MAX_PAPERS}")
-        st.caption(
-            f"Pages: {len(st.session_state.extracted_pages)} | "
-            f"Chunks: {len(st.session_state.text_chunks)} | "
-            f"Claims: {len(st.session_state.extracted_claims)} | "
-            f"Comparisons: {len(st.session_state.comparisons)}"
+        st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
+        render_sidebar_status(
+            paper_count=len(st.session_state.uploaded_papers),
+            max_papers=config.MAX_PAPERS,
+            pages_count=len(st.session_state.extracted_pages),
+            chunks_count=len(st.session_state.text_chunks),
+            claims_count=len(st.session_state.extracted_claims),
+            comparisons_count=len(st.session_state.comparisons),
+            last_saved_at=st.session_state.last_saved_at,
         )
-
-        if st.session_state.last_saved_at:
-            st.caption(f"SQLite session saved: `{st.session_state.last_saved_at}`")
 
         model_options = list(config.SUPPORTED_GROQ_MODELS)
         if config.GROQ_MODEL not in model_options:
@@ -340,10 +296,10 @@ def render_sidebar() -> str:
             help="Choose an active Groq model for claim extraction and comparison.",
         )
 
-        if config.is_groq_configured():
-            st.success(f"Groq API configured (`{st.session_state.selected_groq_model}`)")
-        else:
-            st.warning("Groq API key not set in `.env` yet.")
+        render_groq_status_pill(
+            configured=config.is_groq_configured(),
+            model_name=st.session_state.selected_groq_model,
+        )
 
     return selected_page
 
@@ -351,10 +307,17 @@ def render_sidebar() -> str:
 def render_home_page() -> None:
     """Render Section 1: Home / Dashboard."""
     st.header("Home / Dashboard")
-    st.write(
-        "CiteSense helps researchers compare **2–5 research papers**, extract key "
-        "claims with exact page numbers, and detect supporting or contradictory "
-        "findings using Retrieval-Augmented Generation (RAG)."
+    st.markdown(
+        """
+        <div class="cs-hero-banner">
+            <div class="cs-hero-kicker">Evidence-Traceable Literature Analysis</div>
+            <p class="cs-hero-desc">
+                Compare <strong>2–5 research papers</strong>, extract structured claims with exact page numbers,
+                and detect supporting or contradictory findings using local embeddings + Groq LLM reasoning.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     papers = st.session_state.uploaded_papers
@@ -368,6 +331,13 @@ def render_home_page() -> None:
     c_pot = sum(1 for c in comparisons if c.get("classification") == "POTENTIAL_CONFLICT")
     c_neu = sum(1 for c in comparisons if c.get("classification") == "NEUTRAL")
 
+    render_workflow_stepper(
+        papers_count=len(papers),
+        min_papers=config.MIN_PAPERS,
+        claims_count=len(claims),
+        comparisons_count=len(comparisons),
+    )
+
     row1_1, row1_2, row1_3, row1_4 = st.columns(4)
     row1_1.metric("Uploaded Papers", len(papers))
     row1_2.metric("Extracted Claims", len(claims))
@@ -380,8 +350,10 @@ def render_home_page() -> None:
     row2_3.metric("Potential Conflicts (Orange)", c_pot)
     row2_4.metric("Neutral (Grey)", c_neu)
 
-    st.divider()
-    st.subheader("Workflow Progress")
+    if comparisons:
+        render_breakdown_bar(c_sup, c_con, c_pot, c_neu)
+
+    st.subheader("Next Recommended Action")
 
     if len(papers) < config.MIN_PAPERS:
         st.info(
@@ -1121,6 +1093,7 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
 
+    inject_custom_css()
     init_session_state()
     selected_page = render_sidebar()
 
