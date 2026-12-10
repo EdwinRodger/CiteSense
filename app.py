@@ -14,7 +14,9 @@ import streamlit as st
 
 import config
 from modules.claim_extractor import extract_claims_from_chunks
+from modules.embedding_generator import generate_claim_embeddings
 from modules.pdf_processor import extract_text_from_pdf
+from modules.similarity_search import find_similar_cross_paper_claims
 from modules.text_chunker import chunk_extracted_pages
 from prompts.extraction_prompt import CLAIM_CATEGORIES
 
@@ -148,6 +150,7 @@ def sync_extracted_data() -> None:
     st.session_state.extracted_pages = all_pages
     st.session_state.text_chunks = chunk_extracted_pages(all_pages)
     st.session_state.extracted_claims = []
+    st.session_state.candidate_pairs = []
     st.session_state.comparisons = []
 
 
@@ -169,6 +172,8 @@ def init_session_state() -> None:
         st.session_state.extracted_claims = []
     if "claim_feedback" not in st.session_state:
         st.session_state.claim_feedback = []
+    if "candidate_pairs" not in st.session_state:
+        st.session_state.candidate_pairs = []
     if "comparisons" not in st.session_state:
         st.session_state.comparisons = []
     if "selected_groq_model" not in st.session_state:
@@ -523,6 +528,7 @@ def render_claims_page() -> None:
 
         progress_bar.empty()
         st.session_state.extracted_claims = result["claims"]
+        st.session_state.candidate_pairs = []
         st.session_state.comparisons = []
 
         feedback: List[Tuple[str, str]] = []
@@ -589,6 +595,95 @@ def render_claims_page() -> None:
                 st.text(claim["source_text"])
 
 
+def render_contradiction_page() -> None:
+    """Render Section 4: Semantic Retrieval & Contradiction Analysis (Phase 5 retrieval)."""
+    st.header("Contradiction Analysis")
+    st.write(
+        "Generate local Sentence Transformer (`all-MiniLM-L6-v2`) embeddings and "
+        "retrieve semantically related claim pairs from **different** research papers "
+        "using cosine similarity."
+    )
+
+    claims = st.session_state.extracted_claims
+    if not claims:
+        st.info("No extracted claims yet. Upload PDFs and run **Extracted Claims** first.")
+        return
+
+    distinct_papers = {c["paper_name"] for c in claims}
+    if len(distinct_papers) < 2:
+        st.warning(
+            "Claims from at least **2 different papers** are needed for cross-paper retrieval. "
+            "Upload and extract claims from another paper first."
+        )
+        return
+
+    col_thresh, col_topk, col_btn = st.columns([2, 1, 1.5])
+    threshold = col_thresh.slider(
+        "Cosine Similarity Threshold",
+        min_value=0.30,
+        max_value=0.90,
+        value=float(config.SIMILARITY_THRESHOLD),
+        step=0.05,
+        key="similarity_threshold_slider",
+    )
+    top_k = col_topk.number_input(
+        "Top-K per Claim",
+        min_value=1,
+        max_value=10,
+        value=int(config.TOP_K_SIMILAR_CLAIMS),
+        step=1,
+        key="similarity_top_k_input",
+    )
+    col_btn.write("")
+    col_btn.write("")
+    if col_btn.button("Find Similar Cross-Paper Claims", type="primary", key="run_retrieval_btn"):
+        with st.spinner("Generating embeddings and computing cosine similarity..."):
+            emb_res = generate_claim_embeddings(claims)
+            if not emb_res["success"]:
+                st.error(emb_res["error"])
+            else:
+                search_res = find_similar_cross_paper_claims(
+                    claims=claims,
+                    embeddings=emb_res["embeddings"],
+                    similarity_threshold=threshold,
+                    top_k=int(top_k),
+                )
+                if not search_res["success"]:
+                    st.error(search_res["error"])
+                else:
+                    st.session_state.candidate_pairs = search_res["pairs"]
+                    for warn in search_res["warnings"]:
+                        st.warning(warn)
+                    if search_res["pairs"]:
+                        st.success(
+                            f"Retrieved {len(search_res['pairs'])} cross-paper claim pair(s) "
+                            f"(threshold >= {threshold:.2f})."
+                        )
+
+    pairs = st.session_state.candidate_pairs
+    if pairs:
+        st.divider()
+        st.subheader(f"Retrieved Cross-Paper Candidate Pairs ({len(pairs)})")
+        st.info(
+            "Groq contradiction/support classification (`SUPPORT`, `CONTRADICTION`, "
+            "`NEUTRAL`, `POTENTIAL_CONFLICT`) will be connected to these pairs in Phase 6."
+        )
+        for pair in pairs:
+            ca = pair["claim_a"]
+            cb = pair["claim_b"]
+            with st.container(border=True):
+                st.markdown(
+                    f"**{pair['pair_id']}** | Cosine Similarity: **{pair['similarity_score']:.4f}**"
+                )
+                c1, c2 = st.columns(2)
+                with c1:
+                    st.markdown(f"**{ca['paper_name']}** (Page **{ca['page_number']}** | `{ca['claim_id']}`)")
+                    st.write(ca["claim_text"])
+                with c2:
+                    st.markdown(f"**{cb['paper_name']}** (Page **{cb['page_number']}** | `{cb['claim_id']}`)")
+                    st.write(cb["claim_text"])
+
+
 def render_placeholder_section(title: str, description: str, phase_hint: str) -> None:
     """Render clean placeholder views for sections populated in later phases."""
     st.header(title)
@@ -618,11 +713,7 @@ def main() -> None:
     elif selected_page == "Extracted Claims":
         render_claims_page()
     elif selected_page == "Contradiction Analysis":
-        render_placeholder_section(
-            "Contradiction Analysis",
-            "Compare semantically related claims across different papers to inspect contradictions, potential conflicts, and explanations.",
-            "This section will become active once embeddings/retrieval (Phase 5) and contradiction detection (Phase 6) are implemented.",
-        )
+        render_contradiction_page()
     elif selected_page == "Supporting Findings":
         render_placeholder_section(
             "Supporting Findings",
